@@ -78,10 +78,13 @@
   overlay.append(panel);
 
   // 시작 화면은 멀리서 보는 '전체' 시점이라 선수가 작아서 모션이 잘 안 보임
-  //   → 시점을 따로 고르지 않았으면 모션 버튼을 누를 때 투수·타자가 다 보이는 '포수 뒤' 시점으로 바꿈
+  //   → 시점을 따로 고르지 않았으면 처음 모션 버튼을 누를 때만 '포수 뒤' 시점으로 바꾸고, 그 이후에는 현재 카메라 유지
   let pickedCam = false;
   function closeUp() {
-    if (!pickedCam) window.setCameraPreset?.('catcher');
+    if (!pickedCam) {
+      window.setCameraPreset?.('catcher');
+      pickedCam = true;
+    }
     setTitleHidden(true); // 가운데 "게임 시작" 창이 투수를 가리므로 모션을 볼 때는 숨김
   }
   const statusEl = () => panel.querySelector('.d-status');
@@ -98,7 +101,7 @@
     if (b.dataset.pitch != null) { closeUp(); debugPitch(Number(b.dataset.pitch)); say(`▶ 투구 (${label(Number(b.dataset.pitch))})`); }
     else if (b.dataset.swing != null) { closeUp(); debugSwing(Number(b.dataset.swing)); say(`▶ 스윙 (${label(Number(b.dataset.swing))})`); }
     else if (b.dataset.both != null) { closeUp(); debugPitch(1, true); say('▶ 투구 + 스윙 (가운데)'); }
-    else if (b.dataset.cam) { pickedCam = b.dataset.cam !== 'overview'; window.setCameraPreset?.(b.dataset.cam); say(`시점: ${b.textContent}`); }
+    else if (b.dataset.cam) { pickedCam = true; window.setCameraPreset?.(b.dataset.cam); say(`시점: ${b.textContent}`); }
     else if (b.dataset.reset) { debugReset(); say('자세 초기화'); }
     else if (b.dataset.title) toggleTitle();
   });

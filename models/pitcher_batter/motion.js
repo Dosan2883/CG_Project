@@ -21,17 +21,27 @@
   const scale = (a, s) => a.map((v) => v * s);
 
   function orientation(node) {
-    const [x, y, z] = node.rotation;
-    return multiply(multiply(rotationY(y), rotationX(x)), rotationZ(z));
+    const [rx, ry, rz] = node.rotation ?? [0, 0, 0];
+    let matrix = identity();
+    if (ry) matrix = multiply(matrix, rotationY(ry));
+    if (rx) matrix = multiply(matrix, rotationX(rx));
+    if (rz) matrix = multiply(matrix, rotationZ(rz));
+    return matrix;
   }
 
-  function direction(m, [x, y, z]) {
-    return [m[0] * x + m[4] * y + m[8] * z, m[1] * x + m[5] * y + m[9] * z, m[2] * x + m[6] * y + m[10] * z];
+  function jointMatrix(node) {
+    const [x, y, z] = node.position ?? [0, 0, 0];
+    const rotation = orientation(node);
+    return (x || y || z) ? multiply(translation(x, y, z), rotation) : rotation;
   }
 
-  // 회전만 포함된 행렬의 역변환은 전치 행렬로 계산한다.
-  function inverseDirection(m, [x, y, z]) {
-    return [m[0] * x + m[1] * y + m[2] * z, m[4] * x + m[5] * y + m[6] * z, m[8] * x + m[9] * y + m[10] * z];
+  // 방향 벡터는 평행 이동을 제외한 회전 성분의 전치로 역변환한다.
+  function inverseDirection(matrix, vector) {
+    return [
+      dot(matrix.subarray(0, 3), vector),
+      dot(matrix.subarray(4, 7), vector),
+      dot(matrix.subarray(8, 11), vector),
+    ];
   }
 
   function aimDown([x, y, z]) {
@@ -43,16 +53,16 @@
   function placeLimb(upper, lower, end, target, bend) {
     const offset = sub(target, upper.position);
     const rawDistance = Math.hypot(...offset);
-    const axis = rawDistance > 0.0001 ? scale(offset, 1 / rawDistance) : [0, -1, 0];
+    const axis = rawDistance > 0.0001 ? normalize(offset) : [0, -1, 0];
     const a = -lower.position[1], b = -end.position[1];
     const distance = clamp(rawDistance, Math.abs(a - b) + 0.0001, a + b - 0.0001);
     const along = (a * a - b * b + distance * distance) / (2 * distance);
     let pole = sub(bend, scale(axis, dot(bend, axis)));
     if (Math.hypot(...pole) < 0.0001) pole = cross(axis, Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]);
     const elbow = add(scale(axis, along), scale(normalize(pole), Math.sqrt(Math.max(0, a * a - along * along))));
-    upper.rotation = aimDown(scale(elbow, 1 / a));
+    upper.rotation = aimDown(normalize(elbow));
     const upperRotation = orientation(upper);
-    const lowerDirection = scale(sub(scale(axis, distance), elbow), 1 / b);
+    const lowerDirection = normalize(sub(scale(axis, distance), elbow));
     lower.rotation = aimDown(inverseDirection(upperRotation, lowerDirection));
     return multiply(upperRotation, orientation(lower));
   }
@@ -62,14 +72,15 @@
     j.pelvis.position = pose.pelvis;
     j.pelvis.rotation[1] = pose.yaw;
     j.torso.rotation = pose.torso;
-    const pelvisRotation = orientation(j.pelvis);
-    const chestRotation = multiply(pelvisRotation, orientation(j.torso));
-    const chestOrigin = add(j.pelvis.position, direction(pelvisRotation, j.torso.position));
+    const pelvisMatrix = jointMatrix(j.pelvis);
+    const chestMatrix = multiply(pelvisMatrix, jointMatrix(j.torso));
+    const pelvisOrigin = pelvisMatrix.subarray(12, 15);
+    const chestOrigin = chestMatrix.subarray(12, 15);
 
     for (const [side, foot, yaw] of [['L', pose.footL, 0.13], ['R', pose.footR, -0.15]]) {
       const leg = placeLimb(j[`hip${side}`], j[`knee${side}`], j[`shoe${side}`],
-        inverseDirection(pelvisRotation, sub(foot, j.pelvis.position)), inverseDirection(pelvisRotation, [0, 0, 1]));
-      const legRotation = multiply(pelvisRotation, leg);
+        inverseDirection(pelvisMatrix, sub(foot, pelvisOrigin)), inverseDirection(pelvisMatrix, [0, 0, 1]));
+      const legRotation = multiply(pelvisMatrix, leg);
       const desired = rotationY(yaw);
       const x = inverseDirection(legRotation, desired.subarray(0, 3));
       const y = inverseDirection(legRotation, desired.subarray(4, 7));
@@ -77,16 +88,14 @@
       j[`shoe${side}`].rotation = [Math.asin(clamp(-z[1], -1, 1)), Math.atan2(z[0], z[2]), Math.atan2(x[1], y[1])];
     }
     const rightArm = placeLimb(j.shoulderR, j.elbowR, j.handR,
-      inverseDirection(chestRotation, sub(pose.handR, chestOrigin)), pose.bendR);
+      inverseDirection(chestMatrix, sub(pose.handR, chestOrigin)), pose.bendR);
     placeLimb(j.shoulderL, j.elbowL, j.handL,
-      inverseDirection(chestRotation, sub(pose.handL, chestOrigin)), pose.bendL);
-    const handRotation = multiply(chestRotation, rightArm);
+      inverseDirection(chestMatrix, sub(pose.handL, chestOrigin)), pose.bendL);
     if (pose.batAxis) {
+      const handRotation = multiply(chestMatrix, rightArm);
       j.batPivot.rotation = aimDown(inverseDirection(handRotation, scale(normalize(pose.batAxis), -1)));
     }
-    const rightHand = add(chestOrigin, direction(chestRotation, add(j.shoulderR.position,
-      add(direction(orientation(j.shoulderR), j.elbowR.position), direction(rightArm, j.handR.position)))));
-    return rightHand;
+    return chestMatrix;
   }
 
   function blendPose(a, b, t) {
@@ -128,8 +137,11 @@
   }
 
   function triggerPitch(target = [0, 1, 0.2], duration = PITCH_DURATION, start = nowSec()) {
-    const releaseHand = applyBody(pitcherJoints, pitchRelease);
-    const from = add(pitcher.position, direction(orientation(pitcher), releaseHand));
+    const chestMatrix = applyBody(pitcherJoints, pitchRelease);
+    const shoulderMatrix = multiply(chestMatrix, jointMatrix(pitcherJoints.shoulderR));
+    const elbowMatrix = multiply(shoulderMatrix, jointMatrix(pitcherJoints.elbowR));
+    const handMatrix = multiply(multiply(jointMatrix(pitcher), elbowMatrix), translation(...pitcherJoints.handR.position));
+    const from = handMatrix.subarray(12, 15);
     // 공의 뒤쪽이 릴리스 프레임의 손끝과 맞닿도록 비행 방향으로 이동한다.
     const release = add(from, scale(normalize(sub(target, from)), ball.meshScale));
     ballStart.splice(0, 3, ...release);
