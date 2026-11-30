@@ -87,6 +87,9 @@
   }
 
   function renderBoard(state) {
+    // 왼쪽 위 점수판은 게임을 시작하고 팀까지 고른 뒤에만 보임
+    boardEl.style.display = state.choosing ? 'none' : '';
+    if (state.choosing) return;
     const head = Array.from({ length: RULES.innings }, (_, i) => `<th>${i + 1}</th>`).join('');
     const row = (team, name, half) => {
       const cells = state.line[team].map((v, i) => {
@@ -226,6 +229,44 @@
     placeOverlay();
     updateTiming(timeSec);
   };
+
+  // ------------------------------------------------------------------
+  // 화면 위 버튼 정리 (캔버스 밖, 위쪽): 카메라 위치 / 시점 / 시간대 세 줄로 묶음
+  //   버튼은 역할 1(camera.js·lighting.js)이 만든 것을 그대로 옮기기만 함 → 클릭·숫자 키 단축키는 그대로 동작
+  // ------------------------------------------------------------------
+  function arrangeControls() {
+    const group = document.querySelector('.controls .control-group');
+    if (!group) return;
+    const cam = (n) => group.querySelector(`[data-camera-button="${n}"]`);
+    const rows = [
+      { label: '카메라 위치', items: [1, 2, 3, 4, 5].map(cam) },
+      { label: '시점', items: [8, 6, 7, 0].map(cam) },
+      { label: '시간대', items: ['#dayNightButton', '#timeLabel', '#timeSlider'].map((sel) => group.querySelector(sel)) },
+    ];
+    const box = document.createElement('div');
+    box.className = 'ctrl-box';
+    for (const { label, items } of rows) {
+      const row = document.createElement('div');
+      row.className = 'ctrl-row';
+      row.innerHTML = `<span class="ctrl-label">${label}</span>`;
+      for (const el of items) if (el) row.append(el);
+      box.append(row);
+    }
+    group.replaceWith(box);
+  }
+  const ctrlStyle = document.createElement('style');
+  ctrlStyle.textContent = `
+    .controls { justify-content: center; margin-bottom: 10px; }
+    .ctrl-box { display: inline-flex; flex-direction: column; gap: 4px; padding: 8px 12px; text-align: left;
+      background: #111722; border: 1px solid #2c3648; border-radius: 8px; }
+    .ctrl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+    .ctrl-row .ctrl-label { width: 74px; color: #9aa6bf; font-size: 12px; font-weight: bold; flex-shrink: 0; }
+    .ctrl-row button { margin: 0 !important; padding: 5px 10px; font-size: 13px; }
+    .ctrl-row #timeLabel { margin: 0 4px 0 8px !important; font-size: 13px; }
+    .ctrl-row #timeSlider { margin: 0 !important; width: 200px !important; }
+  `;
+  document.head.append(ctrlStyle);
+  arrangeControls();
 
   Object.assign(G, { toast, log, render });
 })();

@@ -1,10 +1,12 @@
 'use strict';
 
-// [역할 1] 카메라 — 버튼 3~7 시점, 8 공 따라가기, 9 자유 카메라(WASD 이동·방향키 회전·E/C·Shift·드래그·휠), 10 멈춤
-// 버튼은 켜고 끄는 방식: 켜진 버튼은 파란색, 한 번 더 누르면 꺼짐. 여러 개가 함께 켜질 수 있음
-//   기본 시점(3~7 또는 9) 하나 + 공 따라가기(8) + 멈춤(10)
-//   예) 3 → 8: 투수 뒤 자리에서 시선만 공을 따라감 (3·8 파란색). 8을 끄면 투수 뒤 시점으로 돌아옴
-//   6·7 + 8: 공이 멀면 확대(시야각 축소), 가까워지면 점점 원래 시야각으로
+// [역할 1] 카메라 — 버튼 1~5 시점, 6 공 따라가기, 7 자유 카메라(WASD 이동·방향키 회전·E/C·Shift·드래그·휠), 0 멈춤
+//   버튼 번호 = 숫자 키 단축키 (키보드 위 숫자 또는 키패드)
+// 카메라 위치(1~5)·자유 카메라(7): 한 번 누르면 다른 시점 버튼을 누르기 전까지 그 시점에 고정 (다시 눌러도 그대로)
+//   고정된 동안에는 게임이 시점을 바꾸지 않음. 8(자동)을 누르면 다시 게임이 상황에 맞춰 시점을 바꿈
+// 공 따라가기(6)·멈춤(0)은 켜고 끄는 방식: 켜진 버튼은 파란색, 한 번 더 누르면 꺼짐
+//   예) 1 → 6: 투수 뒤 자리에서 시선만 공을 따라감 (1·6 파란색). 6을 끄면 투수 뒤 시점으로 돌아옴
+//   4·5 + 6: 공이 멀면 확대(시야각 축소), 가까워지면 점점 원래 시야각으로
 // batter·overview 시점은 game.js가 씀. 내보내기: setCameraPreset(key), resetCamera()
 (function () {
   const { DEG, MOUND_DIST, FOUL, dir, fenceRadius, onFrame } = window.STADIUM_PARTS;
@@ -22,7 +24,10 @@
 
   // 카메라 상태: 기본 시점(preset 또는 free) + 공 따라가기 여부 + 멈춤 여부
   //   isDefault: 버튼을 꺼서 돌아온 기본 시점이면 true (그 시점 버튼을 파란색으로 표시하지 않음)
-  const state = { base: 'preset', presetKey: DEFAULT_PRESET, isDefault: true, following: false, frozen: false, pendingPreset: null };
+  //   locked: 사용자가 시점 버튼(1~5, 7)을 눌러 고정했으면 true → 게임의 시점 변경(setCameraPreset)을 무시
+  //   gameKey: 게임이 마지막으로 요청한 시점 (8 자동을 누르면 이 시점으로)
+  const state = { base: 'preset', presetKey: DEFAULT_PRESET, isDefault: true, following: false, frozen: false, pendingPreset: null,
+    locked: false, gameKey: 'overview' };
 
   function setView(eye, target) {
     cam.eye = eye;
@@ -42,23 +47,27 @@
     return [d[0] * r, 20, d[2] * r];
   };
   const CAMERA_PRESETS = [
-    { key: 'pitcher', button: 3, label: '3. 투수 뒤', eye: [0, 4.5, RUBBER_Z - 7], target: [0, 1.0, -4], fov: 50 },
-    { key: 'catcher', button: 4, label: '4. 포수 뒤', eye: [1.2, 1.9, 3.4], target: [0, 1.2, RUBBER_Z], fov: 50 }, // 포수 오른쪽 뒤
-    { key: 'net', button: 5, label: '5. 네트 위', eye: [0, 13, 20], target: [0, 0, -22], fov: 55 },
-    { key: 'rightPole', button: 6, label: '6. 오른쪽 폴대', eye: abovePole(1), target: [0, 0, -20], fov: 50 },
-    { key: 'leftPole', button: 7, label: '7. 왼쪽 폴대', eye: abovePole(-1), target: [0, 0, -20], fov: 50 },
+    { key: 'pitcher', button: 1, label: '1. 투수 뒤', eye: [0, 4.5, RUBBER_Z - 7], target: [0, 1.0, -4], fov: 50 },
+    { key: 'catcher', button: 2, label: '2. 포수 뒤', eye: [1.2, 1.9, 3.4], target: [0, 1.2, RUBBER_Z], fov: 50 }, // 포수 오른쪽 뒤
+    { key: 'net', button: 3, label: '3. 네트 위', eye: [0, 13, 20], target: [0, 0, -22], fov: 55 },
+    { key: 'rightPole', button: 4, label: '4. 오른쪽 폴대', eye: abovePole(1), target: [0, 0, -20], fov: 50 },
+    { key: 'leftPole', button: 5, label: '5. 왼쪽 폴대', eye: abovePole(-1), target: [0, 0, -20], fov: 50 },
     { key: 'batter', eye: [-2.2, 3.0, 5.0], target: [0, 1.4, RUBBER_Z + 4], fov: 50 },
     { key: 'overview', eye: [0, 75, 60], target: [0, 0, -50], fov: 60 },
   ];
   const presetOf = (key) => CAMERA_PRESETS.find((p) => p.key === key);
 
-  // 켜진 버튼을 모두 파란색으로: 기본 시점 버튼(3~7 또는 9) + 8 + 10
+  // 버튼 번호 = 숫자 키: 1~5 카메라 위치, 6 공 따라가기, 7 자유 카메라, 0 카메라 멈춤, 8 자동(게임 시점)
+  const FOLLOW = 6, FREE = 7, FREEZE = 0, AUTO = 8;
+
+  // 켜진 버튼을 모두 파란색으로: 기본 시점 버튼(1~5 또는 7) + 6 + 0
   function refreshButtons() {
     const on = new Set();
-    if (state.base === 'free') on.add(9);
+    if (state.base === 'free') on.add(FREE);
     else if (!state.isDefault && presetOf(state.presetKey)?.button) on.add(presetOf(state.presetKey).button);
-    if (state.following) on.add(8);
-    if (state.frozen) on.add(10);
+    if (state.following) on.add(FOLLOW);
+    if (state.frozen) on.add(FREEZE);
+    if (!state.locked) on.add(AUTO);
     document.querySelectorAll('[data-camera-button]').forEach((b) => {
       b.classList.toggle('active', on.has(Number(b.dataset.cameraButton)));
     });
@@ -113,8 +122,8 @@
     refreshButtons();
   }
 
-  // 8. 공 따라가기: 위치는 기본 시점 그대로, 보는 점만 공을 부드럽게(1 − e^(−k·dt)) 따라감 (투구·타구 모두)
-  //   공이 숨겨지면(플레이 끝) 마지막으로 본 곳을 계속 봄
+  // 6. 공 따라가기: 위치는 기본 시점 그대로, 보는 점만 공을 부드럽게(1 − e^(−k·dt)) 따라감 (투구·타구 모두)
+  //   공이 없으면(게임 시작 전·플레이 끝) 시선을 원래 시점이 보던 곳으로 부드럽게 되돌림
   function setFollowing(on) {
     if (on && !window.PITCHER_BATTER?.ball) return;
     state.following = on;
@@ -129,12 +138,13 @@
   }
   function updateFollow(dt) {
     const ball = window.PITCHER_BATTER?.ball;
-    if (!ball || !ball.visible || dt <= 0) return;
-    const k = 1 - Math.exp(-12 * dt);
-    setView(cam.eye, cam.target.map((t, i) => t + (ball.position[i] - t) * k));
+    if (!ball || dt <= 0) return;
+    const goal = ball.visible ? ball.position : (state.base === 'free' ? freeView() : orbitView()).target;
+    const k = 1 - Math.exp(-(ball.visible ? 12 : 4) * dt);
+    setView(cam.eye, cam.target.map((t, i) => t + (goal[i] - t) * k));
   }
 
-  // 6·7 폴대 시점 + 8 공 따라가기: 공이 멀면 시야각(fov)을 좁혀 확대, 가까워지면 원래 시야각으로 돌아옴
+  // 4·5 폴대 시점 + 6 공 따라가기: 공이 멀면 시야각(fov)을 좁혀 확대, 가까워지면 원래 시야각으로 돌아옴
   //   tan(fov/2) = tan(기본/2) × ZOOM_REF / 거리 → 공이 ZOOM_REF(m)보다 멀면 화면 속 공 크기가 일정하게 보임
   const POLE_KEYS = new Set(['rightPole', 'leftPole']);
   const ZOOM_REF = 20;                       // 이 거리 안이면 확대 안 함 (m)
@@ -152,27 +162,39 @@
     cam.fov += (goal - cam.fov) * (1 - Math.exp(-4 * dt)); // 부드럽게
   }
 
-  // 10. 멈춤: 자유 이동·공 따라가기를 그 자리에서 멈춤
+  // 0. 멈춤: 자유 이동·공 따라가기를 그 자리에서 멈춤
   function setFrozen(on) {
     if (on && state.base !== 'free' && !state.following) return; // 움직이는 카메라일 때만 의미 있음
     state.frozen = on;
     refreshButtons();
   }
 
-  // 게임 코드용: 공을 따라가는 중에는 위치를 지키고, 요청한 시점은 따라가기를 끌 때 적용
+  // 게임 코드용: 사용자가 시점을 고정했으면 무시(기억만 해 둠), 공을 따라가는 중이면 따라가기를 끌 때 적용
   function setCameraPreset(key) {
+    state.gameKey = key;
+    if (state.locked) return;
     if (state.following) { state.pendingPreset = key; return; }
     applyPreset(key, true); // 게임이 바꾼 시점은 버튼을 파란색으로 켜지 않음
   }
 
-  // 버튼: 켜져 있으면 끄고, 꺼져 있으면 켬
+  // 버튼: 6·0은 켜고 끔, 1~5·7은 그 시점에 고정(다시 눌러도 그대로), 8은 고정 해제(게임 시점으로)
   function onCameraButton(number) {
-    if (number === 8) return setFollowing(!state.following);
-    if (number === 10) return setFrozen(!state.frozen);
-    if (number === 9) return state.base === 'free' ? applyPreset(DEFAULT_PRESET, true) : startFree();
+    if (number === FOLLOW) return setFollowing(!state.following);
+    if (number === FREEZE) return setFrozen(!state.frozen);
+    if (number === AUTO) {
+      state.locked = false;
+      state.pendingPreset = null;
+      if (state.following) setFollowing(false);
+      return applyPreset(state.gameKey, true);
+    }
+    state.locked = true;
+    if (number === FREE) {
+      if (state.base !== 'free') startFree();
+      return refreshButtons();
+    }
     const preset = CAMERA_PRESETS.find((p) => p.button === number);
-    const isOn = state.base === 'preset' && state.presetKey === preset.key && !state.isDefault;
-    applyPreset(isOn ? DEFAULT_PRESET : preset.key, isOn); // 켜져 있으면 끄고 기본 시점(투수 뒤)으로
+    if (state.base === 'preset' && state.presetKey === preset.key && !state.isDefault) return refreshButtons(); // 이미 그 시점
+    applyPreset(preset.key, false);
   }
 
   // 입력
@@ -186,14 +208,12 @@
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
 
-  // 숫자 키 → 같은 번호 버튼 클릭 (1~9, 0 = 10번). 버튼 글자가 "번호." 로 시작하는 버튼을 찾음
+  // 숫자 키(키보드 위 숫자·키패드) → 같은 번호의 카메라 버튼 클릭 (1~7, 0). 카메라 버튼만 단축키가 있음
   window.addEventListener('keydown', (e) => {
     const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
     if (!m || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)) return;
-    const number = m[1] === '0' ? '10' : m[1];
-    const button = [...document.querySelectorAll('.controls button')]
-      .find((b) => b.textContent.trim().startsWith(number + '.'));
+    const button = document.querySelector(`[data-camera-button="${m[1]}"]`);
     if (button && !button.disabled) { e.preventDefault(); button.click(); }
   });
   window.addEventListener('blur', () => keys.clear());
@@ -253,7 +273,7 @@
     }, { passive: false });
   }
 
-  // 버튼 3 ~ 10
+  // 카메라 버튼 1 ~ 7, 0
   const controlGroup = document.querySelector('.controls .control-group');
   if (controlGroup) {
     const makeButton = (number, label) => {
@@ -266,13 +286,20 @@
     };
     controlGroup.prepend(
       ...CAMERA_PRESETS.filter((p) => p.button).map((p) => makeButton(p.button, p.label)),
-      makeButton(8, '8. 공 따라가기'),
-      makeButton(9, '9. 자유 카메라'),
-      makeButton(10, '10. 카메라 멈춤'),
+      makeButton(FOLLOW, '6. 공 따라가기'),
+      makeButton(FREE, '7. 자유 카메라'),
+      makeButton(FREEZE, '0. 카메라 멈춤'),
+      makeButton(AUTO, '8. 자동 (게임 시점)'),
     );
   }
 
   window.setCameraPreset = setCameraPreset;
+  window.isCameraLocked = () => state.locked;       // 사용자가 시점을 고정했는지 (intro.js 시작 화면 회전에 씀)
+  window.isCameraFollowing = () => state.following;
+  // 다른 코드가 카메라를 잠깐 옮긴 뒤(팀 고르기 화면 등) 지금 시점으로 되돌림
+  window.restoreCameraView = () => {
+    if (state.base === 'free') { cam.fov = 60 * DEG; updateBaseView(); } else applyPreset(state.presetKey, state.isDefault);
+  };
   window.resetCamera = () => applyPreset(DEFAULT_PRESET, true);
   applyPreset('overview', true); // 처음 화면은 경기장 전체
 })();

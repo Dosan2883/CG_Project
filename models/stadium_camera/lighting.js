@@ -167,7 +167,7 @@
     if (label) label.textContent = `시간 ${formatHour(currentHour)}`;
     const button = document.getElementById('dayNightButton');
     if (button) {
-      button.textContent = isNight(currentHour) ? '11. 낮으로 (12:00)' : '11. 밤으로 (21:00)';
+      button.textContent = isNight(currentHour) ? '낮으로 (12:00)' : '밤으로 (21:00)';
       button.classList.toggle('active', isNight(currentHour));
     }
   }

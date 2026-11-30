@@ -42,6 +42,7 @@
       swingWindow: null,         // 지금 투구의 타이밍 정보 { start, arrival, ideal, press }
       lastSwing: null,           // 마지막 스윙 결과 (타이밍 바 표시용) { ...swingWindow, error, window }
     });
+    G.stopCelebration?.(); // 다시 시작하면 세리머니를 거둠
     resetBall();
     paintZones();
     log('게임 시작 버튼을 눌러 주세요.');
@@ -428,6 +429,8 @@
     log(`경기 종료 — 나 ${me} : ${cpu} CPU (${result})`);
     if (me > cpu) cheer(1.4, 4);
     render();
+    // 우승 세리머니: 이긴 팀이 마운드 단상에서 점프 + 경기장 바깥 폭죽 (무승부면 없음)
+    if (me !== cpu) G.celebrate?.(state.teams[me > cpu ? 'me' : 'cpu']);
   }
 
   // ------------------------------------------------------------------
