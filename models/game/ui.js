@@ -231,46 +231,29 @@
   };
 
   // ------------------------------------------------------------------
-  // 버튼 정리: 시간대 줄은 캔버스 위, 카메라 버튼(숫자 키 0~9)은 캔버스 오른쪽 빈 공간에 숫자 키패드 모양으로
-  //   키패드 배열 = 7 8 9 / 4 5 6 / 1 2 3 / 0(두 칸) → 키보드 숫자 패드와 같은 자리
+  // 화면 위 버튼 정리 (캔버스 밖, 위쪽): 카메라 위치 / 시점 / 시간대 세 줄로 묶음
   //   버튼은 역할 1(camera.js·lighting.js)이 만든 것을 그대로 옮기기만 함 → 클릭·숫자 키 단축키는 그대로 동작
-  //   화면이 좁아 오른쪽에 자리가 없으면 키패드는 캔버스 아래로 감
+  //   번호는 보이는 순서대로: 카메라 위치 = 1~6 / 시점 = 7 자동, 8 공 따라가기, 9 자유 카메라, 0 멈춤
   // ------------------------------------------------------------------
-  const KEYPAD_ORDER = [7, 8, 9, 4, 5, 6, 1, 2, 3, 0];
   function arrangeControls() {
     const group = document.querySelector('.controls .control-group');
     if (!group) return;
-    // 1) 시간대 줄 (캔버스 위)
+    const cam = (n) => group.querySelector(`[data-camera-button="${n}"]`);
+    const rows = [
+      { label: '카메라 위치', items: [1, 2, 3, 4, 5, 6].map(cam) },
+      { label: '시점', items: [7, 8, 9, 0].map(cam) },
+      { label: '시간대', items: ['#dayNightButton', '#timeLabel', '#timeSlider'].map((sel) => group.querySelector(sel)) },
+    ];
     const box = document.createElement('div');
     box.className = 'ctrl-box';
-    const row = document.createElement('div');
-    row.className = 'ctrl-row';
-    row.innerHTML = '<span class="ctrl-label">시간대</span>';
-    for (const sel of ['#dayNightButton', '#timeLabel', '#timeSlider']) {
-      const el = group.querySelector(sel);
-      if (el) row.append(el);
-    }
-    box.append(row);
-    // 2) 카메라 키패드 (캔버스 오른쪽): 버튼 글자 "7. 자유 카메라" → 큰 숫자 + 작은 이름
-    const pad = document.createElement('div');
-    pad.className = 'cam-pad';
-    pad.innerHTML = '<div class="cam-pad-title">카메라 (숫자 키)</div>';
-    for (const n of KEYPAD_ORDER) {
-      const button = group.querySelector(`[data-camera-button="${n}"]`);
-      if (!button) continue;
-      const [num, ...name] = button.textContent.split('. ');
-      button.innerHTML = `<b>${num}</b><span>${name.join('. ')}</span>`;
-      if (n === 0) button.classList.add('wide');
-      pad.append(button);
+    for (const { label, items } of rows) {
+      const row = document.createElement('div');
+      row.className = 'ctrl-row';
+      row.innerHTML = `<span class="ctrl-label">${label}</span>`;
+      for (const el of items) if (el) row.append(el);
+      box.append(row);
     }
     group.replaceWith(box);
-    // 캔버스와 키패드를 한 틀(stage)로 묶어 키패드를 캔버스 오른쪽 바깥에 붙임
-    if (canvas) {
-      const stage = document.createElement('div');
-      stage.className = 'stage';
-      canvas.before(stage);
-      stage.append(canvas, pad);
-    }
   }
   const ctrlStyle = document.createElement('style');
   ctrlStyle.textContent = `
@@ -282,16 +265,6 @@
     .ctrl-row button { margin: 0 !important; padding: 5px 10px; font-size: 13px; }
     .ctrl-row #timeLabel { margin: 0 4px 0 8px !important; font-size: 13px; }
     .ctrl-row #timeSlider { margin: 0 !important; width: 200px !important; }
-    .stage { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; }
-    .cam-pad { position: absolute; left: calc(100% + 12px); top: 0; display: grid; grid-template-columns: repeat(3, 64px);
-      gap: 6px; padding: 10px; background: #111722; border: 1px solid #2c3648; border-radius: 8px; }
-    .cam-pad-title { grid-column: 1 / -1; color: #9aa6bf; font-size: 12px; font-weight: bold; text-align: left; }
-    .cam-pad button { margin: 0; padding: 4px 2px; height: 64px; display: flex; flex-direction: column;
-      align-items: center; justify-content: center; gap: 2px; }
-    .cam-pad button b { font-size: 20px; }
-    .cam-pad button span { font-size: 11px; line-height: 1.2; }
-    .cam-pad button.wide { grid-column: span 2; }
-    @media (max-width: 1499px) { .cam-pad { position: static; width: fit-content; margin: 10px auto 0; } }
   `;
   document.head.append(ctrlStyle);
   arrangeControls();
