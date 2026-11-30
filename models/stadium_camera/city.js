@@ -257,6 +257,36 @@
     m.box([0, 5.6 * s, 0], [2.6 * s, 2 * s, 2.6 * s], COLORS.grassA, { transform: t });                    // 잎 (위)
   }
 
+  // 가로등: 기둥 + 도로 쪽으로 뻗은 팔 + 등 머리(아래에 빛나는 판)
+  //   빛나는 판은 COLORS.lamp 색이라 mesh_builder가 자동으로 glowNodes에 넣음 → 밤에 경기장 램프와 함께 스스로 빛남
+  //   (이 노드는 도시 전체에 퍼져 폭이 넓으므로, effects.js가 찾는 "가장 좁은 빛나는 노드 = 전광판"에 영향 없음)
+  //   pos = 기둥 자리, toward = 팔이 향할 점(도로 가운데)
+  const LIGHT_H = 8, LIGHT_ARM = 2.2, LIGHT_STEP = 40;      // 가로등 높이, 팔 길이, 간격 (m)
+  const streetLightPositions = [];                         // 등 머리 위치 → lighting.js가 밤에 빛 번짐 판·바닥 불빛을 놓음
+  function streetLight(m, pos, toward) {
+    const dx = toward[0] - pos[0], dz = toward[2] - pos[2], len = Math.hypot(dx, dz);
+    streetLightPositions.push([pos[0] + dx / len * LIGHT_ARM, LIGHT_H - 0.55, pos[2] + dz / len * LIGHT_ARM]);
+    const t = multiply(translation(pos[0], 0, pos[2]), rotationY(Math.atan2(dx, dz))); // 로컬 +z = 도로 쪽
+    m.box([0, 0, 0], [0.3, LIGHT_H, 0.3], COLORS.towerPole, { transform: t, bottom: false });          // 기둥
+    m.box([0, LIGHT_H - 0.25, LIGHT_ARM / 2], [0.15, 0.15, LIGHT_ARM], COLORS.towerPole, { transform: t }); // 팔
+    m.box([0, LIGHT_H - 0.45, LIGHT_ARM], [0.6, 0.3, 1.2], COLORS.towerFrame, { transform: t });       // 등 머리
+    m.box([0, LIGHT_H - 0.6, LIGHT_ARM], [0.5, 0.15, 1.05], COLORS.lamp, { transform: t });           // 빛나는 등
+  }
+  // 도로 꺾은선 road를 따라 왼쪽으로 d만큼 떨어진 곳에 간격 LIGHT_STEP마다 가로등 (팔은 도로 쪽). skip(p)가 참인 자리는 비움
+  function streetLightsAlong(m, road, d, skip = () => false) {
+    const side = offsetLine(road, d);
+    let next = LIGHT_STEP / 2, walked = 0;
+    for (let i = 0; i < road.length - 1; i++) {
+      const len = Math.hypot(road[i + 1][0] - road[i][0], road[i + 1][2] - road[i][2]);
+      for (; next <= walked + len; next += LIGHT_STEP) {
+        const f = (next - walked) / len, lerp = (a, b) => a.map((v, k) => v + (b[k] - v) * f);
+        const p = lerp(side[i], side[i + 1]);
+        if (!skip(p)) streetLight(m, p, lerp(road[i], road[i + 1]));
+      }
+      walked += len;
+    }
+  }
+
   // 주차장: 아스팔트 바닥 + 흰 주차선 + 칸마다 일정 비율로 차(차체 + 지붕) + 맨 뒤 버스 줄
   //   칸 줄: 맨 앞 한 줄 → (통로 → 등 맞댄 두 줄) 반복. 차·버스는 z 방향으로 세움
   function buildParkingLot(m) {
@@ -333,12 +363,25 @@
       treeAt(m, p[0], p[2], seed++);
     }
     // 4) 정문 진입로: 광장 끝 → 둘레 도로를 건너 → 주차장 앞까지
-    ribbon(m, [[cx, 0, cz + radius - 2], [cx, 0, LOT.z0 + 0.5]], ROAD_W + 3, 0.05, ROAD);
+    //    광장(0.04)·주차장(0.05)과 겹치면 z-fighting이 생기므로 광장 끝 ~ 주차장 앞 끝까지만 깔음
+    ribbon(m, [[cx, 0, cz + radius], [cx, 0, LOT.z0]], ROAD_W + 3, 0.05, ROAD);
     // 5) 정문 앞 주차장 (승용차 + 버스)
     buildParkingLot(m);
     // 6) 아파트 단지 앞 도로 → 큰 도로 연결로
     const siteLink = polar(SITE_LINK_TH, roadR);
     ribbon(m, [siteLink, nearestBig(siteLink)], ROAD_W, 0.05, ROAD);
+    // 7) 가로등: 단지 앞 도로(홈 쪽 가장자리) · 큰 도로 안쪽 · 둘레 도로 안쪽(정문 진입로 자리 제외) ·
+    //    정문 진입로 양옆 · 주차장 좌우 가장자리. 큰 도로는 둘레 도로가 붙는 자리를 비움
+    const siteRoad = [];
+    for (let a = th0; a <= th1 + 1e-9; a += 2) siteRoad.push(polar(a, roadR));
+    streetLightsAlong(m, siteRoad, ROAD_W / 2 + 1);
+    streetLightsAlong(m, big, BIG.w / 2 + 1.5, (p) => Math.abs(p[2] - ringStart[2]) < 12);
+    streetLightsAlong(m, ring, -(ROAD_W / 2 + 1), (p) => Math.abs(p[0] - cx) < 10);
+    const gateZ = (cz + ringR + ROAD_W / 2 + LOT.z0) / 2;  // 둘레 도로와 주차장 사이
+    for (const sx of [-1, 1]) streetLight(m, [cx + sx * 6.5, 0, gateZ], [cx, 0, gateZ]);
+    const { x0, x1, z0, z1 } = LOT;
+    streetLightsAlong(m, [[x0 + 1, 0, z0], [x0 + 1, 0, z1]], 2.5);
+    streetLightsAlong(m, [[x1 - 1, 0, z0], [x1 - 1, 0, z1]], -2.5);
     return m.toNode('city_ground');
   }
 
@@ -422,5 +465,5 @@
 
   const apartments = buildApartments();
   window.SCENE_MODELS.push(buildMountains(), buildCityGround(), apartments.day, apartments.night);
-  Object.assign(window.STADIUM_PARTS, { apartments }); // lighting.js가 밤 겹 투명도를 바꿈
+  Object.assign(window.STADIUM_PARTS, { apartments, streetLightPositions }); // lighting.js가 밤 겹 투명도·가로등 불빛을 바꿈
 })();

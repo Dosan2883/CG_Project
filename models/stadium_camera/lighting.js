@@ -4,7 +4,7 @@
 // 5시~23시 시간에 따라 태양 위치·하늘색·빛 색·경기장 조명을 바꾸고, 시간 슬라이더와 버튼 11을 만듭니다.
 // 파일끼리 공유하는 값은 window.STADIUM_PARTS 한 곳에 모읍니다. (다른 팀원 코드와 이름 충돌 방지)
 (function () {
-  const { DEG, glowNodes, towerLightPositions, roofLightPositions, roofFixtures, apartments, onFrame } = window.STADIUM_PARTS;
+  const { DEG, glowNodes, towerLightPositions, roofLightPositions, roofFixtures, apartments, streetLightPositions = [], onFrame } = window.STADIUM_PARTS;
   // ------------------------------------------------------------------
   // 조명: 시간대(5시 ~ 23시)에 따라 태양·하늘·빛·경기장 조명이 바뀜
   //   common/app.js가 매 프레임 window.ACTIVE_LIGHTING을 읽어 그립니다.
@@ -226,13 +226,40 @@
   towerLightPositions.forEach((p, i) => {
     glowRoot.children.push(addGlow(`tower_glow_${i}`, [p[0], p[1] + 0.5, p[2]], 20, 0.85)); // 조명탑: 20m 판
   });
-  window.SCENE_MODELS.push(glowRoot);
+  // 가로등 빛은 따로 묶음 (effects.js가 홈런 연출 때 'stadium_glows' 묶음만 켜므로 가로등은 영향받지 않게)
+  const streetGlowRoot = { id: 'city_street_glows', children: [buildStreetLightPools()] };
+  streetLightPositions.forEach((p, i) => {
+    streetGlowRoot.children.push(addGlow(`street_glow_${i}`, p, 3, 0.9)); // 가로등: 3m 판
+  });
+  window.SCENE_MODELS.push(glowRoot, streetGlowRoot);
+
+  // 가로등 아래 바닥 불빛: 등 바로 아래 바닥에 같은 그라디언트 원을 눕혀 깐 판 (모든 가로등을 메시 하나로 → 그리기 1번)
+  //   바닥에 붙어 있어 카메라 쪽으로 돌릴 필요가 없음. 'add'로 더해져 도로가 둥글게 밝아 보임
+  function buildStreetLightPools() {
+    const R = 7, Y = 0.1;                                    // 불빛 원 반지름 (m), 높이 (도로 선 0.07보다 위)
+    const positions = [], normals = [], texCoords = [], indices = [];
+    streetLightPositions.forEach(([x, , z], k) => {
+      positions.push(x - R, Y, z + R, x + R, Y, z + R, x + R, Y, z - R, x - R, Y, z - R);
+      normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+      texCoords.push(0, 0, 1, 0, 1, 1, 0, 1);
+      indices.push(4 * k, 4 * k + 1, 4 * k + 2, 4 * k, 4 * k + 2, 4 * k + 3);
+    });
+    const node = {
+      id: 'street_light_pools',
+      primitive: { positions: new Float32Array(positions), normals: new Float32Array(normals),
+        texCoords: new Float32Array(texCoords), indices: new Uint16Array(indices) },
+      color: [0, 0, 0], texture: GLOW_TEXTURE, emissive: true, blend: 'add', fog: false, opacity: 0, visible: false,
+    };
+    glowSprites.push({ node, strength: 0.35 });              // 밝기는 빛 번짐 판처럼 조명 밝기를 따름 (카메라 쪽 회전만 제외)
+    return node;
+  }
 
   // 매 프레임 판을 카메라 쪽으로 돌림: 판의 앞면(+z)이 카메라를 향하도록 yaw(y축)·pitch(x축) 계산
   function faceGlowsToCamera() {
     const cam = window.ACTIVE_CAMERA;
     if (!cam || !glowSprites[0]?.node.visible) return;
     for (const { node } of glowSprites) {
+      if (node.primitive !== GLOW_MESH) continue;          // 바닥 불빛 판은 돌리지 않음
       const dx = cam.eye[0] - node.position[0];
       const dy = cam.eye[1] - node.position[1];
       const dz = cam.eye[2] - node.position[2];

@@ -299,10 +299,11 @@
     const GATE_W = 26, GATE_H = FACADE_HEIGHT + 3, FRONT = 3;
     const DOOR_W = GATE_W - 6, DOOR_H = 5.5, CANOPY_Y = 5.8;
     const gbox = (pos, size, color, bottom = true) => m.box(pos, size, color, { transform: gate, bottom });
-    gbox([0, 0, 0], [GATE_W, GATE_H, 6], COLORS.towerPole, false);                 // 몸체
+    // 몸체는 흰 테두리보다 옆·위로 5cm 작게: 같은 면이 겹치면 z-fighting(두 면이 번갈아 깜빡임)이 생기므로 살짝 안으로 넣음
+    gbox([0, 0, 0], [GATE_W - 0.1, GATE_H - 0.05, 6], COLORS.towerPole, false);   // 몸체
     // 흰 테두리: 양쪽 기둥 + 맨 위 처마
     for (const s of [-1, 1]) gbox([s * (GATE_W / 2 - 1), 0, 0.5], [2, GATE_H + 0.5, 7], COLORS.roofEdge, false);
-    gbox([0, GATE_H - 1.2, 0.5], [GATE_W + 1, 1.2, 7], COLORS.roofEdge);
+    gbox([0, GATE_H - 1.2, 0.55], [GATE_W + 1, 1.2, 7.1], COLORS.roofEdge);       // 처마 앞면은 기둥 앞면보다 5cm 앞 (z-fighting 방지)
     // 계단 3단: 바깥으로 갈수록 낮아짐
     for (let k = 0; k < 3; k++) gbox([0, 0, FRONT + 0.5 + k], [DOOR_W + 2 - k, 0.15 * (3 - k), 1], COLORS.concrete, false);
     // 유리 출입문 + 흰 문틀 (세로 5개)
@@ -326,12 +327,101 @@
     gbox([0, GATE_H - 5, FRONT + 0.3], [8, 2.8, 0.3], COLORS.board);
     gbox([0, GATE_H - 4.4, FRONT + 0.5], [5, 1.4, 0.1], COLORS.facadeBanner);
 
-    // 5) 광장: 외벽 바깥으로 PLAZA_WIDTH m 밝은 콘크리트 바닥 (잔디(0)보다 살짝 위)
+    // 5) 외벽 계단 2개 (1루·3루 쪽 대칭)
+    for (const [i, s] of STAIR_SPOTS) buildFacadeStair(m, i, s);
+
+    // 6) 광장: 외벽 바깥으로 PLAZA_WIDTH m 밝은 콘크리트 바닥 (잔디(0)보다 살짝 위)
     m.extrudeAlong(path, (i) => [
       [FACADE_DIST[i], 0.04, COLORS.roofUnder],
       [FACADE_DIST[i] + PLAZA_WIDTH, 0.04, COLORS.roofUnder],
     ], false);
   }
+  // 외벽 계단 (사진 참고): 광장에서 빨간 띠 층(RED_FLOOR, 7m)까지 외벽을 따라 곧게 오르는 넓은 계단, 가운데 참 하나
+  //   계단 로컬 좌표: x = 외벽 방향(s로 좌우 대칭), y = 위, z = 바깥쪽 (z = 0이 바닥판 앞 끝)
+  //   x: 맨 위 참(−3 ~ 0, 바닥판에 붙음) → 윗구간(내려감) → 중간 참 → 아랫구간 → 광장
+  //   구간마다: 비스듬한 바닥판(아래) + 빨간 단 + 양옆 흰 경사벽(윗면이 계단 기울기 그대로) + 가운데 흰 칸막이
+  //   참은 흰 판 + 난간 벽, 아래는 흰 기둥이 받침 (계단 밑이 비어 있는 구조),
+  //   맨 위 참에는 경기장 2층으로 들어가는 출입문 + 빨간 차양
+  //   기울어진 면은 box(직육면체)로 못 만들어서, 꼭짓점 8개를 직접 계산해 면 6개를 붙이는 prism으로 만듦
+  const STAIR_SPOTS = [[12, 1], [MAIN_PATH.length - 1 - 12, -1]]; // [경로 점, 좌우 방향]
+  const STAIR = {
+    steps: 20, run: 0.45, z0: 0.3, z1: 8.3, landing: 3, topLanding: 3.5,  // 구간당 단 수, 단 깊이, 폭 범위, 참 길이 (m)
+    wall: 0.5, wallH: 1.4, slab: 0.5, column: 0.8,                         // 옆벽 두께·높이, 바닥판 두께, 기둥 굵기
+  };
+  function buildFacadeStair(m, i, s) {
+    const T = boxTransform(standPoint(i, FACADE_DIST[i] + SLAB_DEPTH), yawOut(i));
+    const { steps, run, z0, z1, landing, topLanding, wall, wallH, slab, column } = STAIR;
+    const top = RED_FLOOR, half = top / 2, rise = top / (2 * steps), len = steps * run;
+    const toWorld = ([x, y, z]) => [T[0] * s * x + T[8] * z + T[12], y, T[2] * s * x + T[10] * z + T[14]];
+    const turn = ([x, y, z]) => [T[0] * s * x + T[8] * z, y, T[2] * s * x + T[10] * z];
+    // x0 ~ x1, z0 ~ z1에서 아래·위 높이가 x에 따라 곧게 변하는 기둥꼴 (b0·t0 = x0쪽, b1·t1 = x1쪽 높이)
+    const prism = (x0, x1, za, zb, [b0, b1], [t0, t1], color) => {
+      const p = (x, y, z) => toWorld([x, y, z]);
+      const face = (pts, hint) => m.quad(...pts, color, turn(hint));
+      face([p(x0, t0, za), p(x1, t1, za), p(x1, t1, zb), p(x0, t0, zb)], [0, 1, 0]);    // 윗면
+      face([p(x0, b0, za), p(x1, b1, za), p(x1, b1, zb), p(x0, b0, zb)], [0, -1, 0]);   // 아랫면
+      face([p(x0, b0, za), p(x1, b1, za), p(x1, t1, za), p(x0, t0, za)], [0, 0, -1]);   // 외벽 쪽
+      face([p(x0, b0, zb), p(x1, b1, zb), p(x1, t1, zb), p(x0, t0, zb)], [0, 0, 1]);    // 바깥쪽
+      face([p(x0, b0, za), p(x0, b0, zb), p(x0, t0, zb), p(x0, t0, za)], [-1, 0, 0]);   // 양 끝
+      face([p(x1, b1, za), p(x1, b1, zb), p(x1, t1, zb), p(x1, t1, za)], [1, 0, 0]);
+    };
+    const flat = (x0, x1, za, zb, b, t, color) => prism(x0, x1, za, zb, [b, b], [t, t], color);
+    const zi = z0 + wall, zo = z1 - wall, zm = (z0 + z1) / 2;
+
+    // 구간: x0(높이 h)에서 +x로 갈수록 내려감. line = 단 앞 모서리 아래를 잇는 기울기 선
+    const flight = (x0, h) => {
+      const x1 = x0 + len, line = [h - rise, h - rise - steps * rise];
+      const lift = (d) => line.map((y) => y + d);
+      prism(x0, x1, zi, zo, lift(-slab), line, COLORS.concrete);                          // 비스듬한 바닥판
+      for (let k = 0; k < steps; k++) {
+        const t = h - rise * (k + 1);
+        if (t > 0.01) flat(x0 + k * run, x0 + (k + 1) * run, zi, zo, t - 2 * rise - 0.02, t, COLORS.facadeBanner); // 빨간 단
+      }
+      for (const [za, zb] of [[z0, zi], [zo, z1]]) prism(x0, x1, za, zb, lift(-slab), lift(wallH), COLORS.roofEdge); // 옆 경사벽
+      prism(x0, x1, zm - 0.15, zm + 0.15, line, lift(rise + 0.35), COLORS.roofEdge);     // 가운데 칸막이
+    };
+    // 참: 흰 판 + 바깥쪽·끝쪽 난간 벽 (endX = 난간 벽을 세울 끝, 없으면 null)
+    const deck = (x0, x1, h, za, endX) => {
+      const a = endX === x0 ? x0 + wall : x0, b = endX === x1 ? x1 - wall : x1;
+      flat(a, b, za, zo, h - slab, h, COLORS.roofEdge);
+      flat(x0, x1, zo, z1, h - slab, h + wallH, COLORS.roofEdge);                       // 바깥쪽 난간 벽
+      if (endX !== null) flat(endX === x0 ? x0 : x1 - wall, endX === x0 ? x0 + wall : x1, za, zo, h - slab, h + wallH, COLORS.roofEdge);
+    };
+    const post = (x, h) => {
+      for (const z of [z0 + column / 2, zm, z1 - column / 2]) flat(x - column / 2, x + column / 2, z - column / 2, z + column / 2, 0, h, COLORS.roofEdge);
+    };
+    const midX = len + landing / 2, lowX = len + landing;
+    deck(-topLanding, 0, top, 0, -topLanding);            // 맨 위 참 (바닥판 앞 끝에 붙음. 바닥판과 겹치면 z-fighting)
+    flight(0, top);                                       // 윗구간
+    deck(len, lowX, half, zi, null);                      // 중간 참 (곧게 이어지므로 끝 벽 없음)
+    flat(len, lowX, z0, zi, half - slab, half + wallH, COLORS.roofEdge); //   외벽 쪽 난간 벽
+    flight(lowX, half);                                   // 아랫구간
+    // 받침 기둥: 맨 위 참·윗구간 가운데·중간 참·아랫구간 가운데 (바닥판 아래까지)
+    const under = (x0, h, x) => h - rise - (x - x0) / run * rise - slab;
+    post(-topLanding / 2, top - slab);
+    post(len / 2, under(0, top, len / 2));
+    post(midX, half - slab);
+    post(lowX + len / 3, under(lowX, half, lowX + len / 3));
+    // 계단 시작점 앞 바닥: 밝은 콘크리트 판 (광장 0.04보다 위)
+    const xEnd = lowX + len;
+    flat(xEnd, xEnd + 4, z0 - 0.4, z1 + 0.4, 0, 0.08, COLORS.concrete);
+
+    // 2층 출입구 (계단 맨 위 참 → 경기장 안): 외벽에 불 켜진 출입문 + 흰 문틀, 참 위를 덮는 빨간 차양 + 양옆 빨간 기둥,
+    //   차양 앞면에 흰 표지판. 외벽 면 = z −SLAB_DEPTH, 출입문은 경로 점의 흰 기둥(x = 0)을 피해 그 옆에 둠
+    //   출입문 색 facadeWindow는 콘코스 창과 같은 노드로 묶여 밤에 함께 빛남 (새 빛나는 노드가 생기지 않음)
+    const doorX = [-topLanding + 0.4, -0.8], doorTop = top + 2.7, roofY = top + 2.4;
+    flat(doorX[0], doorX[1], -SLAB_DEPTH - 0.1, -SLAB_DEPTH + 0.15, top, doorTop, COLORS.facadeWindow);  // 출입문 (안이 밝은 유리)
+    for (const x of [doorX[0], (doorX[0] + doorX[1]) / 2, doorX[1]]) {
+      flat(x - 0.12, x + 0.12, -SLAB_DEPTH - 0.1, -SLAB_DEPTH + 0.3, top, doorTop, COLORS.roofEdge);   // 문틀 세로
+    }
+    flat(doorX[0] - 0.12, doorX[1] + 0.12, -SLAB_DEPTH - 0.1, -SLAB_DEPTH + 0.3, doorTop, doorTop + 0.25, COLORS.roofEdge); // 문틀 위
+    flat(-topLanding - 0.3, 0.6, 0, z1 + 0.3, roofY + 0.6, roofY + 2, COLORS.facadeBanner);          // 빨간 차양
+    for (const [x0, x1] of [[-topLanding - 0.3, -topLanding + 0.3], [0, 0.6]]) {
+      flat(x0, x1, zo - 0.1, z1 + 0.1, top - slab, roofY + 0.6, COLORS.facadeBanner);                // 양옆 기둥
+    }
+    flat(-topLanding / 2 - 1, -topLanding / 2 + 1, z1 + 0.3, z1 + 0.4, roofY + 0.85, roofY + 1.75, COLORS.roofEdge); // 표지판
+  }
+
   // 안쪽 벽 단면: 외벽 위치 f에서 회색 벽과 유리·창 띠가 층마다 번갈아
   function facadeProfile(f) {
     const wall = COLORS.concrete;
