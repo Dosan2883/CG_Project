@@ -42,7 +42,7 @@
     //   오차가 within(초) 안이면 그 칸의 odds로 결과를 뽑음 (위에서부터 먼저 맞는 칸). 다 벗어나면 헛스윙
     //   odds의 strike = 타이밍은 근처였지만 헛스윙 → 무조건 스트라이크 (파울과 달리 2스트라이크에서도 삼진이 됨)
     batting: {
-      windupMs: 700,             // "투구 받기"를 누른 뒤 투수가 던질 때까지 (밀리초)
+      windupMs: 1050,            // 투구 동작 시작부터 릴리스까지 (밀리초)
       pitchTime: [0.55, 0.75],    // 공이 날아오는 시간(초) 범위: 투구마다 이 사이에서 무작위
       windows: [
         { key: 'perfect', label: '완벽한 타이밍!', within: 0.0175, odds: { foul: 20, single: 40, double: 20, homerun: 20 } },

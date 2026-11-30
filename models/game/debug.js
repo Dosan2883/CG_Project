@@ -9,9 +9,9 @@
   const pb = window.PITCHER_BATTER;
   const overlay = document.getElementById('gameOverlay');
   if (!G || !pb || !overlay) return;
-  const { ZONES } = G;
+  const { RULES, ZONES } = G;
 
-  const WINDUP = 0.7;     // 와인드업 시간 (초) — 게임과 같은 값
+  const WINDUP = RULES.batting.windupMs / 1000;
   const TRAVEL = 0.65;    // 공 비행 시간 (초)
   const timers = [];
   const later = (sec, fn) => timers.push(setTimeout(fn, sec * 1000));
@@ -35,7 +35,7 @@
 
   // 스윙 모션: 지금 바로 zone 높이로 휘두름
   function debugSwing(zone = 1) {
-    stopAll();
+    debugReset();
     pb.startSwing(ZONES[zone].target, pb.swingLead);
   }
 

@@ -6,12 +6,18 @@
   const { pitcher, batter, ball, ballStart, pitcherJoints, batterJoints } = pb;
   const PITCH_DURATION = 0.55;
   const PITCH_ARC = 0.45;
+  const DEFAULT_WINDUP = 1.05;
+  const HAND_BREAK = 0.45;
+  const FOOT_PLANT = 0.80;
+  const RECOVERY_END = 1.05;
   const SWING_DURATION = 0.30;
   const CONTACT_FRACTION = 0.4;
   const SWING_LEAD = SWING_DURATION * CONTACT_FRACTION;
   const SWEET_SPOT = 0.66; // 오른손 그립에서 배트 배럴의 임팩트 지점까지 (m)
   const SECOND_GRIP = 0.085;
+  const PITCHER_TORSO_HEIGHT = pitcherJoints.torso.position[1];
   let windup = null, delivery = null, flight = null, swing = null;
+  let idleSince = 0;
 
   const nowSec = () => performance.now() / 1000;
   const clamp = (n, min = 0, max = 1) => Math.min(max, Math.max(min, n));
@@ -44,6 +50,21 @@
     ];
   }
 
+  function direction(matrix, [x, y, z]) {
+    return [
+      matrix[0] * x + matrix[4] * y + matrix[8] * z,
+      matrix[1] * x + matrix[5] * y + matrix[9] * z,
+      matrix[2] * x + matrix[6] * y + matrix[10] * z,
+    ];
+  }
+
+  function relativeRotation(parent, desired) {
+    const x = inverseDirection(parent, desired.subarray(0, 3));
+    const y = inverseDirection(parent, desired.subarray(4, 7));
+    const z = inverseDirection(parent, desired.subarray(8, 11));
+    return [Math.asin(clamp(-z[1], -1, 1)), Math.atan2(z[0], z[2]), Math.atan2(x[1], y[1])];
+  }
+
   function aimDown([x, y, z]) {
     return [Math.atan2(-z, -y), 0, Math.asin(clamp(x, -1, 1))];
   }
@@ -70,22 +91,20 @@
   // pose의 발과 손은 선수 루트 좌표계에 있으므로 상체가 돌아가도 목표를 유지한다.
   function applyBody(j, pose) {
     j.pelvis.position = pose.pelvis;
-    j.pelvis.rotation[1] = pose.yaw;
+    j.pelvis.rotation = pose.pelvisRot ?? [0, pose.yaw, 0];
     j.torso.rotation = pose.torso;
     const pelvisMatrix = jointMatrix(j.pelvis);
     const chestMatrix = multiply(pelvisMatrix, jointMatrix(j.torso));
     const pelvisOrigin = pelvisMatrix.subarray(12, 15);
     const chestOrigin = chestMatrix.subarray(12, 15);
 
-    for (const [side, foot, yaw] of [['L', pose.footL, 0.13], ['R', pose.footR, -0.15]]) {
+    for (const [side, foot, fallbackYaw] of [['L', pose.footL, 0.13], ['R', pose.footR, -0.15]]) {
+      const footRot = pose[`footRot${side}`];
+      const desired = footRot ? orientation({ rotation: footRot }) : rotationY(fallbackYaw);
+      const kneeBend = pose[`kneeBend${side}`] ?? [0, 0, 1];
       const leg = placeLimb(j[`hip${side}`], j[`knee${side}`], j[`shoe${side}`],
-        inverseDirection(pelvisMatrix, sub(foot, pelvisOrigin)), inverseDirection(pelvisMatrix, [0, 0, 1]));
-      const legRotation = multiply(pelvisMatrix, leg);
-      const desired = rotationY(yaw);
-      const x = inverseDirection(legRotation, desired.subarray(0, 3));
-      const y = inverseDirection(legRotation, desired.subarray(4, 7));
-      const z = inverseDirection(legRotation, desired.subarray(8, 11));
-      j[`shoe${side}`].rotation = [Math.asin(clamp(-z[1], -1, 1)), Math.atan2(z[0], z[2]), Math.atan2(x[1], y[1])];
+        inverseDirection(pelvisMatrix, sub(foot, pelvisOrigin)), inverseDirection(pelvisMatrix, kneeBend));
+      j[`shoe${side}`].rotation = relativeRotation(multiply(pelvisMatrix, leg), desired);
     }
     const rightArm = placeLimb(j.shoulderR, j.elbowR, j.handR,
       inverseDirection(chestMatrix, sub(pose.handR, chestOrigin)), pose.bendR);
@@ -95,6 +114,8 @@
       const handRotation = multiply(chestMatrix, rightArm);
       j.batPivot.rotation = aimDown(inverseDirection(handRotation, scale(normalize(pose.batAxis), -1)));
     }
+    if (pose.handRotR) j.handR.rotation = pose.handRotR;
+    if (pose.gloveRot) j.glove.rotation = pose.gloveRot;
     return chestMatrix;
   }
 
@@ -106,69 +127,222 @@
     return pose;
   }
 
+  // 투수 발의 Y는 마운드 평탄부에서 발바닥까지의 높이. 투수판 윗면은 2cm 높다.
   const pitchSet = {
-    pelvis: [0, 0.845, 0], yaw: 0, torso: [0.03, -0.15, 0],
-    footL: [0.15, 0.018, -0.025], footR: [-0.15, 0.018, -0.025],
+    pelvis: [0, 0.816, 0.035], pelvisRot: [0, 0, 0], torso: [0.03, -0.15, 0], torsoLift: 0,
+    footL: [0.15, 0, 0.14], footR: [-0.15, 0.02, -0.04],
+    footRotL: [0, 0.13, 0], footRotR: [0, -1.15, 0],
     handR: [-0.038, 1.28, 0.275], handL: [0.065, 1.30, 0.30],
     bendR: [-1, -0.65, 0], bendL: [1, -0.7, 0],
+    handRotR: [0, 0, 0], gloveRot: [-0.35, 0, -0.25], lookWeight: 1,
   };
-  const pitchKick = {
-    ...pitchSet, pelvis: [-0.095, 0.86, -0.04], yaw: -0.53, torso: [-0.11, -0.37, 0.14],
-    footL: [0.075, 0.46, 0.14], handR: [-0.11, 1.36, 0.22], handL: [-0.015, 1.36, 0.25],
+  const pitchGather = {
+    ...pitchSet, pelvis: [-0.105, 0.793, 0.025], pelvisRot: [0.02, -0.23, 0.055], torso: [-0.01, -0.24, 0.03],
+    footL: [0.13, 0.018, 0.16], footRotL: [0.26, -0.10, -0.06],
+    handR: [-0.095, 1.29, 0.25], handL: [0.015, 1.31, 0.27],
   };
-  const pitchStride = {
-    ...pitchSet, pelvis: [-0.035, 0.77, 0.235], yaw: -0.49, torso: [-0.09, -0.49, -0.16],
-    footL: [0.195, 0.12, 0.59], handR: [-0.43, 1.59, -0.20], handL: [0.21, 1.30, 0.55],
-    bendR: [-1, -0.18, 0.25],
+  const pitchBalance = {
+    ...pitchSet, pelvis: [-0.151, 0.80, 0.085], pelvisRot: [-0.04, -1.03, 0.13], torso: [-0.065, -0.15, -0.05],
+    footL: [0.055, 0.54, 0.19], footRotL: [0.61, -0.48, -0.12],
+    footRotR: [0.08, -1.15, 0.04],
+    handR: [-0.155, 1.33, 0.24], handL: [-0.035, 1.34, 0.27],
+  };
+  const pitchBreak = {
+    ...pitchSet, pelvis: [-0.055, 0.745, 0.26], pelvisRot: [0.095, -0.58, 0.07], torso: [-0.13, -0.40, 0.09],
+    footL: [0.135, 0.16, 0.64], footRotL: [0.27, -0.09, -0.06],
+    footRotR: [0.33, -1.03, 0],
+    handR: [-0.43, 0.94, -0.16], handL: [0.215, 1.30, 0.52],
+    bendR: [-1, -0.38, 0.19], bendL: [1, -0.20, 0.22],
+    handRotR: [0.14, -0.12, 0.18], gloveRot: [-0.12, 0.55, -0.19],
+  };
+  const pitchPlant = {
+    ...pitchSet, pelvis: [0.015, 0.659, 0.55], pelvisRot: [0.11, 0.05, 0.03], torso: [0.02, -0.52, 0.10],
+    footL: [0.16, 0, 1.02], footRotL: [0, 0.18, 0],
+    footR: [-0.16, 0, 0.135], footRotR: [0.68, -0.65, 0.06],
+    handR: [-0.39, 1.43, 0.25], handL: [0.25, 1.17, 0.82],
+    bendR: [-1, 0.22, 0.61], bendL: [1, -0.34, 0.22],
+    handRotR: [-0.57, -0.26, -0.26], gloveRot: [-0.10, 0.61, -0.16],
   };
   const pitchRelease = {
-    ...pitchSet, pelvis: [0.055, 0.74, 0.34], yaw: 0.40, torso: [0.5, 0.16, -0.14],
-    footL: [0.185, 0, 0.62], handR: [-0.065, 1.60, 0.75], handL: [0.29, 1.14, 0.43],
-    bendR: [-1, 0.45, 0],
+    ...pitchPlant, pelvis: [0.075, 0.696, 0.715], pelvisRot: [0.14, 0.59, -0.06], torso: [0.42, 0.16, -0.18],
+    footR: [-0.15, 0, 0.28], footRotR: [0.91, -0.37, 0.12],
+    handR: [-0.045, 1.55, 1.34], handL: [0.255, 1.10, 0.86],
+    bendR: [-1, 0.10, -0.30], bendL: [1, -0.58, 0.12],
+    handRotR: [0.42, 0.16, 0.13], gloveRot: [-0.60, -0.38, -0.72], lookWeight: 0.93,
   };
-  const pitchFinish = {
-    ...pitchRelease, pelvis: [0.105, 0.72, 0.39], yaw: 0.6, torso: [0.62, 0.46, -0.28],
-    footR: [-0.085, 0.18, 0.20], handR: [0.31, 0.94, 0.63], handL: [0.26, 1.02, 0.36],
-    bendR: [-0.75, 0, 1],
+  const pitchDecel = {
+    ...pitchRelease, pelvis: [0.10, 0.68, 0.825], pelvisRot: [0.16, 0.69, -0.10], torso: [0.62, 0.39, -0.24],
+    footR: [-0.17, 0.27, 0.52], footRotR: [0.93, -0.30, 0.04],
+    handR: [0.34, 0.88, 1.22], handL: [0.26, 1.03, 0.90],
+    bendR: [-0.54, 0.11, 0.93], handRotR: [0.61, 0.88, 0.45], lookWeight: 0.65,
+  };
+  const pitchFielding = {
+    ...pitchPlant, pelvis: [-0.016, 0.755, 0.94], pelvisRot: [0.10, 0.10, 0], torso: [0.18, -0.05, 0],
+    footR: [-0.22, 0, 0.92], footRotR: [0, -0.20, 0],
+    handR: [-0.09, 1.14, 1.22], handL: [0.07, 1.18, 1.24],
+    bendR: [-1, -0.65, 0], bendL: [1, -0.7, 0],
+    handRotR: [0.06, 0.10, 0], gloveRot: [-0.37, 0.04, -0.29], lookWeight: 1,
   };
 
+  function idlePose(time) {
+    const elapsed = Math.max(0, time - idleSince);
+    const phase = elapsed * Math.PI * 2 / 3.2;
+    const breath = Math.sin(phase) * ease(elapsed / 0.32);
+    const sway = Math.sin(phase + Math.PI / 4) * ease(elapsed / 0.32);
+    return {
+      ...pitchSet, torsoLift: 0.008 * breath,
+      torso: add(pitchSet.torso, [0.014 * breath, 0.014 * sway, 0.009 * sway]),
+      handR: add(pitchSet.handR, [0.009 * sway, 0.008 * breath, 0.004 * breath]),
+      handL: add(pitchSet.handL, [0.012 * sway, 0.008 * breath, 0.006 * breath]),
+    };
+  }
+
+  const pitchChannels = Object.keys(pitchSet);
+  const phaseOffsets = { pelvis: 0.55, pelvisRot: 2.6, torso: -0.6, handL: 1.1, handR: -1.45, bendR: -1.45, handRotR: -1.45 };
+  // 릴리스 전과 후의 오른손에 같은 월드 시간 기준 접선(m/s)을 적용한다.
+  const releaseVelocity = [3.7, -3.6, 7.4];
+
+  function pitchTrack(duration, start) {
+    return [
+      [-duration, idlePose(start)], [-0.86 * duration, pitchGather], [-0.64 * duration, pitchBalance],
+      [-0.42 * duration, pitchBreak], [(FOOT_PLANT - 1) * duration, pitchPlant], [0, pitchRelease],
+      [0.16, pitchDecel], [0.42, pitchFielding], [0.62, pitchFielding], [RECOVERY_END, pitchSet],
+    ];
+  }
+
+  // 불균등한 키 간격을 초 단위로 계산하는 Catmull–Rom 접선. 고정 채널의 속도는 0이다.
+  function pitchTangent(track, index, key, value, component) {
+    if (index === 0 || index === track.length - 1) return 0;
+    const [time] = track[index];
+    if (time === 0 && key === 'handR') {
+      // 긴 와인드업에서도 릴리스 전 팔이 도달 거리 밖으로 휘지 않게 한다.
+      return releaseVelocity[component] * Math.min(1, DEFAULT_WINDUP / -track[0][0]);
+    }
+    const [before, a] = track[index - 1], [after, b] = track[index + 1];
+    const previous = component == null ? a[key] : a[key][component];
+    const next = component == null ? b[key] : b[key][component];
+    if (value === previous || value === next) return 0;
+    const slope = (next - previous) / (after - before);
+    if (!key.startsWith('foot') && key !== 'lookWeight') return slope;
+    const left = (value - previous) / (time - before), right = (next - value) / (after - time);
+    return left * right > 0 ? Math.sign(slope) * Math.min(Math.abs(slope), 2 * Math.abs(left), 2 * Math.abs(right)) : 0;
+  }
+
+  function catmullRomScalar(a, b, m0, m1, t) {
+    const t2 = t * t, t3 = t2 * t;
+    return a + (b - a) * (3 * t2 - 2 * t3) + m0 * (t3 - 2 * t2 + t) + m1 * (t3 - t2);
+  }
+
+  function samplePitch(track, time) {
+    const index = track.findIndex(([at], i) => i > 0 && time <= at);
+    if (index < 0) return pitchSet;
+    const [from, a] = track[index - 1], [to, b] = track[index];
+    const span = to - from, progress = clamp((time - from) / span);
+    const pose = {};
+    for (const key of pitchChannels) {
+      // 위상차는 가속 구간 안에서만 적용하고 릴리스에서는 속도와 가속도에 영향을 주지 않는다.
+      const phase = to === 0 ? progress + (phaseOffsets[key] ?? 0) * 2 * progress ** 2 * (1 - progress) ** 3 : progress;
+      const sample = (left, right, axis) => catmullRomScalar(left, right,
+        pitchTangent(track, index - 1, key, left, axis) * span,
+        pitchTangent(track, index, key, right, axis) * span, phase);
+      pose[key] = Array.isArray(a[key]) ? a[key].map((value, axis) => sample(value, b[key][axis], axis)) : sample(a[key], b[key]);
+    }
+    if (from === 0.62) {
+      // 체중을 뒤로 옮기는 동안 오른발부터 한 발씩 들어 올려 복귀한다.
+      const step = (side, delay) => {
+        const t = clamp((progress - delay) / 0.66);
+        const foot = `foot${side}`, rotation = `footRot${side}`;
+        const motion = ease(t);
+        pose[foot] = lerpVec3(a[foot], b[foot], motion);
+        pose[foot][1] += 0.105 * Math.sin(Math.PI * t) ** 2;
+        pose[rotation] = lerpVec3(a[rotation], b[rotation], motion);
+      };
+      step('R', 0);
+      step('L', 0.34);
+      pose.pelvis[1] -= 0.065 * Math.sin(Math.PI * progress) ** 2;
+    }
+    return pose;
+  }
+
+  function pitchFoot(foot, rotation) {
+    const matrix = orientation({ rotation });
+    const flat = rotationY(rotation[1]);
+    // models.js 발바닥 박스의 치수. 피치가 바뀌어도 발끝/뒤꿈치 접점을 유지한다.
+    const pivot = [0, -0.039, rotation[0] >= 0 ? 0.1665 : -0.0705];
+    const offset = sub(direction(flat, pivot), direction(matrix, pivot));
+    const lowest = -0.025 * matrix[5] + 0.048 * matrix[9]
+      - 0.067 * Math.abs(matrix[1]) - 0.014 * Math.abs(matrix[5]) - 0.1185 * Math.abs(matrix[9]);
+    return [foot[0] + offset[0], Math.max(0, foot[1]) - 0.04 - lowest, foot[2] + offset[2]];
+  }
+
+  function applyPitcherGaze(chestMatrix, weight, sway = 0) {
+    const { neck, head } = pitcherJoints;
+    const target = lerpVec3(chestMatrix.subarray(8, 11), [sway, 0, 1], clamp(weight));
+    target[1] *= 0.70; // 팔로스루에서 몸통을 깊게 숙여도 시선은 홈 쪽에 가깝게 둔다.
+    const [x, y, z] = inverseDirection(chestMatrix, target);
+    neck.rotation = [-Math.atan2(y, Math.hypot(x, z)) * 0.55, Math.atan2(x, z) * 0.55, 0];
+    const neckMatrix = multiply(chestMatrix, orientation(neck));
+    const [hx, hy, hz] = inverseDirection(neckMatrix, target);
+    head.rotation = [-Math.atan2(hy, Math.hypot(hx, hz)), Math.atan2(hx, hz), 0];
+    const up = inverseDirection(multiply(neckMatrix, orientation(head)), [0, 1, 0]);
+    head.rotation[2] = Math.atan2(-up[0], up[1]) * 0.85;
+  }
+
+  function applyPitch(pose) {
+    const knee = (yaw) => [Math.sin(yaw), 0, Math.cos(yaw)];
+    pitcherJoints.torso.position[1] = PITCHER_TORSO_HEIGHT + pose.torsoLift;
+    const chest = applyBody(pitcherJoints, {
+      ...pose,
+      footL: pitchFoot(pose.footL, pose.footRotL), footR: pitchFoot(pose.footR, pose.footRotR),
+      kneeBendL: knee(pose.footRotL[1]), kneeBendR: knee(pose.footRotR[1]),
+    });
+    applyPitcherGaze(chest, pose.lookWeight, pose.torsoLift);
+    return chest;
+  }
+
+  function heldBall(chest) {
+    const { shoulderR, elbowR, handR } = pitcherJoints;
+    let matrix = multiply(jointMatrix(pitcher), chest);
+    for (const joint of [shoulderR, elbowR, handR]) matrix = multiply(matrix, jointMatrix(joint));
+    // 손바닥 중심에서 홈 방향으로 공 반지름만큼 띄운다. 투구 코스와 무관한 접점이다.
+    return add(matrix.subarray(12, 15), direction(orientation(pitcher), [0, 0, ball.meshScale]));
+  }
+
   function preparePitch(duration, start = nowSec()) {
-    windup = { start, duration };
+    windup = { start, duration, track: pitchTrack(duration, start) };
+    delivery = flight = null;
+    ball.visible = false;
+    ball.rotation = [0, 0, 0];
   }
 
   function triggerPitch(target = [0, 1, 0.2], duration = PITCH_DURATION, start = nowSec()) {
-    const chestMatrix = applyBody(pitcherJoints, pitchRelease);
-    const shoulderMatrix = multiply(chestMatrix, jointMatrix(pitcherJoints.shoulderR));
-    const elbowMatrix = multiply(shoulderMatrix, jointMatrix(pitcherJoints.elbowR));
-    const handMatrix = multiply(multiply(jointMatrix(pitcher), elbowMatrix), translation(...pitcherJoints.handR.position));
-    const from = handMatrix.subarray(12, 15);
-    // 공의 뒤쪽이 릴리스 프레임의 손끝과 맞닿도록 비행 방향으로 이동한다.
-    const release = add(from, scale(normalize(sub(target, from)), ball.meshScale));
+    const track = windup?.track ?? pitchTrack(DEFAULT_WINDUP, start);
+    const release = heldBall(applyPitch(pitchRelease));
     ballStart.splice(0, 3, ...release);
     ball.position = release;
     ball.rotation = [0, 0, 0];
     ball.visible = true;
     windup = null;
-    delivery = { start };
+    delivery = { start, track };
     flight = { start, duration, from: release, to: [...target] };
   }
 
   function updatePitch(time) {
     if (windup) {
       const t = clamp((time - windup.start) / windup.duration);
-      let pose;
-      if (t < 0.45) pose = blendPose(pitchSet, pitchKick, ease(t / 0.45));
-      else if (t < 0.86) pose = blendPose(pitchKick, pitchStride, ease((t - 0.45) / 0.41));
-      else pose = blendPose(pitchStride, pitchRelease, ease((t - 0.86) / 0.14));
-      applyBody(pitcherJoints, pose);
-    }
-    if (delivery) {
-      const elapsed = time - delivery.start;
-      const pose = elapsed < 0.21
-        ? blendPose(pitchRelease, pitchFinish, ease(elapsed / 0.21))
-        : blendPose(pitchFinish, pitchSet, ease((elapsed - 0.25) / 0.49));
-      applyBody(pitcherJoints, pose);
-      if (elapsed >= 0.74) delivery = null;
+      const chest = applyPitch(samplePitch(windup.track, (t - 1) * windup.duration));
+      if (t >= HAND_BREAK) {
+        ball.position = heldBall(chest);
+        ball.visible = true;
+      }
+    } else if (delivery && time - delivery.start < RECOVERY_END) {
+      applyPitch(samplePitch(delivery.track, Math.max(0, time - delivery.start)));
+    } else {
+      if (delivery) {
+        idleSince = delivery.start + RECOVERY_END;
+        delivery = null;
+      }
+      applyPitch(idlePose(time));
     }
     if (flight) {
       const t = clamp((time - flight.start) / flight.duration);
@@ -245,7 +419,8 @@
 
   function resetPose() {
     windup = delivery = flight = swing = null;
-    applyBody(pitcherJoints, pitchSet);
+    idleSince = nowSec();
+    applyPitch(pitchSet);
     batPose(stance, 1.04);
     ball.visible = false;
     ball.position = [...ballStart];
