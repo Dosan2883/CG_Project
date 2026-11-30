@@ -628,5 +628,10 @@
   ];
   // 경기장 바깥 둘레(광장 끝까지 포함한 원: 중심 [x, z], 반지름) — city.js가 둘레 도로를 이 원 바깥으로 냄
   const STADIUM_OUTLINE = { center: ROOF_CENTER, radius: ROOF_RADIUS + PLAZA_WIDTH };
-  Object.assign(window.STADIUM_PARTS, { STANDS, stadiumRoot, STADIUM_OUTLINE });
+  // 관중 시점(카메라 9번) 자리: 3루 쪽 2층(위층) 관중석 FAN_SEAT_ROW번째 줄(0부터), 메인 스탠드 경로 FAN_SEAT_INDEX번 점의 좌석 바닥
+  //   camera.js는 이 자리의 앉은 눈높이에서 그라운드를 보고, crowd.js는 이 자리 주변에 관중을 앉히지 않음
+  const FAN_SEAT_INDEX = 40, FAN_SEAT_ROW = 4, FAN_DECK = UPPER_DECK;
+  const FAN_SEAT = standPoint(FAN_SEAT_INDEX, FAN_DECK.start + (FAN_SEAT_ROW + 0.5) * FAN_DECK.depth,
+    FAN_DECK.firstY + FAN_SEAT_ROW * FAN_DECK.rise);
+  Object.assign(window.STADIUM_PARTS, { STANDS, stadiumRoot, STADIUM_OUTLINE, FAN_SEAT });
 })();

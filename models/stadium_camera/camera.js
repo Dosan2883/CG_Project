@@ -1,15 +1,16 @@
 'use strict';
 
-// [역할 1] 카메라 — 버튼 1~5 시점, 6 공 따라가기, 7 자유 카메라(WASD 이동·방향키 회전·E/C·Shift·드래그·휠), 0 멈춤
+// [역할 1] 카메라 — 버튼 1~5 시점, 6 공 따라가기, 7 자유 카메라(WASD 이동·방향키 회전·E/C·Shift·드래그·휠), 0 멈춤,
+//   9 3루 관중석 시점(관중 눈높이)
 //   버튼 번호 = 숫자 키 단축키 (키보드 위 숫자 또는 키패드)
-// 카메라 위치(1~5)·자유 카메라(7): 한 번 누르면 다른 시점 버튼을 누르기 전까지 그 시점에 고정 (다시 눌러도 그대로)
+// 카메라 위치(1~5, 9)·자유 카메라(7): 한 번 누르면 다른 시점 버튼을 누르기 전까지 그 시점에 고정 (다시 눌러도 그대로)
 //   고정된 동안에는 게임이 시점을 바꾸지 않음. 8(자동)을 누르면 다시 게임이 상황에 맞춰 시점을 바꿈
 // 공 따라가기(6)·멈춤(0)은 켜고 끄는 방식: 켜진 버튼은 파란색, 한 번 더 누르면 꺼짐
 //   예) 1 → 6: 투수 뒤 자리에서 시선만 공을 따라감 (1·6 파란색). 6을 끄면 투수 뒤 시점으로 돌아옴
 //   4·5 + 6: 공이 멀면 확대(시야각 축소), 가까워지면 점점 원래 시야각으로
 // batter·overview 시점은 game.js가 씀. 내보내기: setCameraPreset(key), resetCamera()
 (function () {
-  const { DEG, MOUND_DIST, FOUL, dir, fenceRadius, onFrame } = window.STADIUM_PARTS;
+  const { DEG, MOUND_DIST, FOUL, dir, fenceRadius, FAN_SEAT, onFrame } = window.STADIUM_PARTS;
 
   const EYE_MIN_Y = 0.5;                     // 카메라 최소 높이 (땅 밑 방지)
   const FREE_SPEED = 20;                     // 자유 카메라 속도 (m/s), Shift = 3배
@@ -24,7 +25,7 @@
 
   // 카메라 상태: 기본 시점(preset 또는 free) + 공 따라가기 여부 + 멈춤 여부
   //   isDefault: 버튼을 꺼서 돌아온 기본 시점이면 true (그 시점 버튼을 파란색으로 표시하지 않음)
-  //   locked: 사용자가 시점 버튼(1~5, 7)을 눌러 고정했으면 true → 게임의 시점 변경(setCameraPreset)을 무시
+  //   locked: 사용자가 시점 버튼(1~5, 7, 9)을 눌러 고정했으면 true → 게임의 시점 변경(setCameraPreset)을 무시
   //   gameKey: 게임이 마지막으로 요청한 시점 (8 자동을 누르면 이 시점으로)
   const state = { base: 'preset', presetKey: DEFAULT_PRESET, isDefault: true, following: false, frozen: false, pendingPreset: null,
     locked: false, gameKey: 'overview' };
@@ -52,15 +53,17 @@
     { key: 'net', button: 3, label: '3. 네트 위', eye: [0, 13, 20], target: [0, 0, -22], fov: 55 },
     { key: 'rightPole', button: 4, label: '4. 오른쪽 폴대', eye: abovePole(1), target: [0, 0, -20], fov: 50 },
     { key: 'leftPole', button: 5, label: '5. 왼쪽 폴대', eye: abovePole(-1), target: [0, 0, -20], fov: 50 },
+    // 3루 쪽 2층 관중석에 앉은 눈높이(좌석 + 1.15m)에서 홈과 내야 사이를 봄 (자리는 stadium_model.js의 FAN_SEAT)
+    { key: 'fan', button: 9, label: '9. 3루 관중석', eye: [FAN_SEAT[0], FAN_SEAT[1] + 1.15, FAN_SEAT[2]], target: [4, 1, -14], fov: 55 },
     { key: 'batter', eye: [-2.2, 3.0, 5.0], target: [0, 1.4, RUBBER_Z + 4], fov: 50 },
     { key: 'overview', eye: [0, 75, 60], target: [0, 0, -50], fov: 60 },
   ];
   const presetOf = (key) => CAMERA_PRESETS.find((p) => p.key === key);
 
-  // 버튼 번호 = 숫자 키: 1~5 카메라 위치, 6 공 따라가기, 7 자유 카메라, 0 카메라 멈춤, 8 자동(게임 시점)
+  // 버튼 번호 = 숫자 키: 1~5·9 카메라 위치, 6 공 따라가기, 7 자유 카메라, 0 카메라 멈춤, 8 자동(게임 시점)
   const FOLLOW = 6, FREE = 7, FREEZE = 0, AUTO = 8;
 
-  // 켜진 버튼을 모두 파란색으로: 기본 시점 버튼(1~5 또는 7) + 6 + 0
+  // 켜진 버튼을 모두 파란색으로: 기본 시점 버튼(1~5·9 또는 7) + 6 + 0
   function refreshButtons() {
     const on = new Set();
     if (state.base === 'free') on.add(FREE);
@@ -177,7 +180,7 @@
     applyPreset(key, true); // 게임이 바꾼 시점은 버튼을 파란색으로 켜지 않음
   }
 
-  // 버튼: 6·0은 켜고 끔, 1~5·7은 그 시점에 고정(다시 눌러도 그대로), 8은 고정 해제(게임 시점으로)
+  // 버튼: 6·0은 켜고 끔, 1~5·7·9는 그 시점에 고정(다시 눌러도 그대로), 8은 고정 해제(게임 시점으로)
   function onCameraButton(number) {
     if (number === FOLLOW) return setFollowing(!state.following);
     if (number === FREEZE) return setFrozen(!state.frozen);
@@ -208,7 +211,7 @@
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
 
-  // 숫자 키(키보드 위 숫자·키패드) → 같은 번호의 카메라 버튼 클릭 (1~7, 0). 카메라 버튼만 단축키가 있음
+  // 숫자 키(키보드 위 숫자·키패드) → 같은 번호의 카메라 버튼 클릭 (0~9). 카메라 버튼만 단축키가 있음
   window.addEventListener('keydown', (e) => {
     const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
     if (!m || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -273,7 +276,7 @@
     }, { passive: false });
   }
 
-  // 카메라 버튼 1 ~ 7, 0
+  // 카메라 버튼 1 ~ 9, 0 (화면 위 배치는 game/ui.js가 줄별로 다시 정리함)
   const controlGroup = document.querySelector('.controls .control-group');
   if (controlGroup) {
     const makeButton = (number, label) => {

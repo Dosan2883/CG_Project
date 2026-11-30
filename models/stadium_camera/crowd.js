@@ -4,7 +4,7 @@
 // 관중석 계단마다 저폴리곤 관중을 앉히고, 무리마다 다른 리듬으로 위아래로 들썩이게 합니다.
 // 파일끼리 공유하는 값은 window.STADIUM_PARTS 한 곳에 모읍니다. (다른 팀원 코드와 이름 충돌 방지)
 (function () {
-  const { MeshBuilder, outwardDirections, STANDS, stadiumRoot, onFrame } = window.STADIUM_PARTS;
+  const { MeshBuilder, outwardDirections, STANDS, stadiumRoot, FAN_SEAT, onFrame } = window.STADIUM_PARTS;
   // ------------------------------------------------------------------
   // 관중: 관중석 계단 한 칸마다 앉아 있고, 각자 다른 리듬으로 위아래로 들썩임
   //   사람 수천 명을 노드 하나씩 만들면 draw 호출이 너무 많아지므로,
@@ -15,6 +15,7 @@
   const CROWD_GROUPS = 8;
   const SEAT_SPACING = 1.0;   // 한 줄 안에서 사람 간격 (m)
   const EMPTY_SEAT_RATE = 0.18;
+  const FAN_SEAT_CLEAR = 1.3; // 관중 시점(카메라 9번) 자리에서 이 거리(m) 안은 비움 (카메라 앞을 가리지 않게)
   const SHIRT_COLORS = [       // 빨강, 파랑, 흰색, 검정
     [0.85, 0.15, 0.15], [0.15, 0.30, 0.75], [0.95, 0.95, 0.95], [0.12, 0.12, 0.14],
   ];
@@ -78,7 +79,9 @@
         const t = [-n[2], 0, n[0]];                        // 경로 방향
         const base = [p[0] + t[0] * jitter, seatY, p[2] + t[2] * jitter];
         const group = Math.floor(random() * CROWD_GROUPS);
-        addPerson(builders[group], base, pick(SHIRT_COLORS), pick(SKIN_COLORS));
+        const shirt = pick(SHIRT_COLORS), skin = pick(SKIN_COLORS); // 난수를 비우기 전과 같은 순서로 써서 나머지 관중 배치는 그대로
+        if (FAN_SEAT && Math.abs(seatY - FAN_SEAT[1]) < 1 && Math.hypot(base[0] - FAN_SEAT[0], base[2] - FAN_SEAT[2]) < FAN_SEAT_CLEAR) continue;
+        addPerson(builders[group], base, shirt, skin);
       }
     }
   }
