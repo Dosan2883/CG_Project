@@ -38,7 +38,7 @@
   // 스윙 모션: 지금 바로 zone 높이로 휘두름
   function debugSwing(zone = 1) {
     debugReset();
-    pb.startSwing(ZONES[zone].target, pb.swingLead);
+    pb.startSwing(ZONES[zone].target, 0.58);
   }
 
   function debugReset() {
