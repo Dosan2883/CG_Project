@@ -3,18 +3,24 @@
 // 기존 제공 행렬 함수와 야구 프로젝트용 변환 유틸리티입니다.
 
 function multiply(a, b) {
-  const result = new Float32Array(16);
+  return multiplyInto(new Float32Array(16), a, b);
+}
 
+// 열 우선 행렬. out이 a 또는 b와 같아도 입력을 덮어쓰지 않는다.
+function multiplyInto(out, a, b) {
+  const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3];
+  const a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
+  const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
+  const a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
   for (let column = 0; column < 4; column++) {
-    for (let row = 0; row < 4; row++) {
-      for (let k = 0; k < 4; k++) {
-        result[column * 4 + row] +=
-          a[k * 4 + row] * b[column * 4 + k];
-      }
-    }
+    const i = column * 4;
+    const b0 = b[i], b1 = b[i + 1], b2 = b[i + 2], b3 = b[i + 3];
+    out[i] = a00 * b0 + a10 * b1 + a20 * b2 + a30 * b3;
+    out[i + 1] = a01 * b0 + a11 * b1 + a21 * b2 + a31 * b3;
+    out[i + 2] = a02 * b0 + a12 * b1 + a22 * b2 + a32 * b3;
+    out[i + 3] = a03 * b0 + a13 * b1 + a23 * b2 + a33 * b3;
   }
-
-  return result;
+  return out;
 }
 
 function translation(x, y, z) {

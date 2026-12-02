@@ -1,12 +1,12 @@
 'use strict';
 
-// 포수·야수 모듈을 기존 게임 API에 연결한다. 벤치·심판은 경량 프로필을 유지한다.
+// 포수·야수·심판 모듈을 기존 게임 API에 연결한다. 벤치는 경량 프로필을 유지한다.
 (function () {
   const P = window.FIELDER_PARTS;
   const C = window.FIELDER_CATCHER;
   const D = window.FIELDER_DEFENSE;
+  const U = window.FIELDER_UMPIRES;
   const nowSec = () => performance.now() / 1000;
-  const dirAt = (degrees, radius) => [Math.sin(degrees * P.DEG) * radius, 0, -Math.cos(degrees * P.DEG) * radius];
   const DECAL = {
     positions: new Float32Array([-.5, -.5, 0, .5, -.5, 0, .5, .5, 0, -.5, .5, 0]),
     normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
@@ -17,7 +17,7 @@
     color: [255, 255, 255], blend: 'alpha', castShadow: false, visible: false,
   });
 
-  // 덕아웃·우승 단상·심판용 인물: 기존 호출 규약과 -Z 정면을 유지한다.
+  // 덕아웃·우승 단상용 인물: 기존 호출 규약과 -Z 정면을 유지한다.
   function makePerson(id, position, { color = [40, 100, 220], height = 1.8, width = .55, depth = .38, crouch = false, logo = false } = {}) {
     const bodyH = crouch ? .85 : height - .36;
     const bodyY = crouch ? .55 : bodyH / 2, headY = crouch ? 1.1 : bodyH + .18;
@@ -47,23 +47,11 @@
   function setTeam(team) { C.setTeam(team); D.setTeam(team); }
   const setTeamColor = (color) => setTeam({ color });
 
-  const umpire = makePerson('umpire', [0, 0, 2.05], { color: [25, 25, 30], height: 1.82 });
-  umpire.rotation[1] = 0; umpire.cap.color = [15, 15, 18];
-  const umpireArm = { id: 'umpire_arm', position: [.33, 1.38, 0], rotation: [0, 0, 0], children: [
-    { id: 'umpire_arm_mesh', primitive: 'box', meshOffset: [0, -.3, 0], meshScale: [.13, .6, .13], color: [25, 25, 30] },
-  ] };
-  umpire.children.push(umpireArm);
-  const baseUmpires = [
-    { key: 'first', pos: dirAt(49, 31) }, { key: 'second', pos: dirAt(6, 44) }, { key: 'third', pos: dirAt(-49, 31) },
-  ].map(({ key, pos }) => {
-    const person = makePerson(`umpire_${key}`, pos, { color: [25, 25, 30], height: 1.82 });
-    person.cap.color = [15, 15, 18]; return person;
-  });
+  const { umpire, baseUmpires, callStrike } = U;
   const root = { id: 'fielders_root', children: [...D.fielders.map((f) => f.node), C.node, umpire, ...baseUmpires] };
   (window.SCENE_MODELS ??= []).push(root);
 
-  let armRaise = null, caughtBall = null;
-  function callStrike() { armRaise = { start: nowSec() }; }
+  let caughtBall = null;
   // 타격 판정이 끝난 공만 미트로 넘긴다. 스트라이크존의 타격 좌표는 유지한다.
   function receiveBall() {
     const ball = window.PITCHER_BATTER?.ball;
@@ -71,23 +59,17 @@
   }
   function resetMitt() { caughtBall = null; C.resetMitt(); }
   function resetPose() {
-    C.resetPose(); D.resetFielders(); caughtBall = null; armRaise = null; umpireArm.rotation[2] = 0;
+    C.resetPose(); D.resetFielders(); U.resetPose(); caughtBall = null;
   }
   const previousUpdate = window.updateBaseballScene;
   window.updateBaseballScene = function (timeSec, dt) {
     if (typeof previousUpdate === 'function') previousUpdate(timeSec, dt);
     const now = Number.isFinite(timeSec) ? timeSec : nowSec();
-    C.update(now); D.update(now);
+    C.update(now); D.update(now); U.update(now);
     if (caughtBall) {
       const { ball, from, start } = caughtBall;
       if (!ball.visible) caughtBall = null;
       else ball.position = lerpVec3(from, C.getPocketPosition(), P.smoothstep((now - start) / .06));
-    }
-    if (armRaise) {
-      const elapsed = Math.max(0, now - armRaise.start);
-      const up = elapsed < .15 ? elapsed / .15 : elapsed < .85 ? 1 : Math.max(0, 1 - (elapsed - .85) / .3);
-      umpireArm.rotation[2] = up * 150 * P.DEG;
-      if (elapsed >= 1.2) { armRaise = null; umpireArm.rotation[2] = 0; }
     }
   };
   window.FIELDERS = { root, fielders: D.fielders, catcher: C.node, mitt: C.mitt, umpire, baseUmpires,

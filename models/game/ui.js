@@ -185,13 +185,33 @@
 
   // 오버레이를 캔버스 위에 정확히 겹침 (창 크기·스크롤이 바뀌어도 따라감)
   const canvas = document.getElementById('glCanvas');
+  const overlayBounds = { left: NaN, top: NaN, width: NaN, height: NaN };
+  let overlayPlacementPending = false;
   function placeOverlay() {
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    overlay.style.left = `${rect.left + window.scrollX}px`;
-    overlay.style.top = `${rect.top + window.scrollY}px`;
-    overlay.style.width = `${rect.width}px`;
-    overlay.style.height = `${rect.height}px`;
+    const bounds = { left: rect.left + window.scrollX, top: rect.top + window.scrollY,
+      width: rect.width, height: rect.height };
+    for (const key of ['left', 'top', 'width', 'height']) {
+      if (bounds[key] === overlayBounds[key]) continue;
+      overlayBounds[key] = bounds[key];
+      overlay.style[key] = `${bounds[key]}px`;
+    }
+  }
+  // 레이아웃 이벤트가 몰리더라도 한 프레임에 한 번만 읽고, 평상시 렌더 루프에서는 읽지 않는다.
+  function scheduleOverlayPlacement() {
+    if (overlayPlacementPending || !canvas) return;
+    overlayPlacementPending = true;
+    requestAnimationFrame(() => {
+      overlayPlacementPending = false;
+      placeOverlay();
+    });
+  }
+  window.addEventListener('resize', scheduleOverlayPlacement, { passive: true });
+  window.addEventListener('scroll', scheduleOverlayPlacement, { passive: true, capture: true });
+  if (canvas && typeof ResizeObserver !== 'undefined') {
+    const canvasObserver = new ResizeObserver(scheduleOverlayPlacement);
+    canvasObserver.observe(canvas);
   }
   // ------------------------------------------------------------------
   // 타이밍 바 (공격할 때 화면 아래): 공이 나온 순간(왼쪽) → 도착 뒤 늦게 칠 수 있는 끝(오른쪽)
@@ -226,7 +246,6 @@
   const prevUpdate = window.updateBaseballScene;
   window.updateBaseballScene = function (timeSec, dt) {
     if (typeof prevUpdate === 'function') prevUpdate(timeSec, dt);
-    placeOverlay();
     updateTiming(timeSec);
   };
 
@@ -268,6 +287,7 @@
   `;
   document.head.append(ctrlStyle);
   arrangeControls();
+  placeOverlay();
 
   Object.assign(G, { toast, log, render });
 })();

@@ -33,7 +33,7 @@
         ctx.globalCompositeOperation = 'multiply';
         ctx.fillStyle = `rgb(${color.join(',')})`;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        return canvas.toDataURL('image/png');
+        return canvas; // PNG 인코딩·디코딩 없이 렌더러가 같은 캔버스를 직접 공유한다.
       }).catch(() => null)); // 로딩 실패 시 모델의 팀 색상으로 출력
     }
     return tintCache.get(key);

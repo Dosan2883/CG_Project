@@ -189,7 +189,7 @@
     g.addColorStop(1, 'rgba(255, 210, 140, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);
-    return canvas.toDataURL();
+    return canvas;
   }
   const GLOW_TEXTURE = makeGlowTexture();
   // 로컬 XY 평면의 한 변 1 사각형 (앞면 = +z)

@@ -42,14 +42,22 @@
     groundFeet(person);
   }
 
+  // 덕아웃도 같은 수비수 외형을 사용하되, 포즈와 장면 등록은 호출자가 정한다.
+  function makeFielder(id, position, options = {}) {
+    const { color = [40, 100, 220], logo = true, detail = 'medium', glove = false, ...rest } = options;
+    const node = makeHumanoid(id, position, { color, logo, detail, ...rest });
+    if (glove) makeGlove(node, { kind: typeof glove === 'string' ? glove : 'infield' });
+    return node;
+  }
+
   const fielders = FIELD_SPOTS.map((spot, index) => {
     const outfield = index >= 4;
-    const node = makeHumanoid(`fielder_${spot.key}`, spot.pos, {
-      color: [40, 100, 220], logo: true, detail: outfield ? 'low' : 'medium',
+    const gloveKind = spot.key === 'first' ? 'first' : outfield ? 'outfield' : 'infield';
+    const node = makeFielder(`fielder_${spot.key}`, spot.pos, {
+      color: [40, 100, 220], logo: true, detail: outfield ? 'low' : 'medium', glove: gloveKind,
     });
     node.rotation = [0, faceHome(spot.pos), 0];
-    const gloveKind = spot.key === 'first' ? 'first' : outfield ? 'outfield' : 'infield';
-    const glove = makeGlove(node, { kind: gloveKind });
+    const glove = node.glove;
     setReady(node, outfield);
     return {
       ...spot, node, glove, outfield,
@@ -108,26 +116,8 @@
   }
 
   function run(fielder, elapsed, approach) {
-    const node = fielder.node;
-    const j = node.joints;
-    const phase = elapsed * 13;
-    const swing = Math.sin(phase), cosine = Math.cos(phase);
-    const amplitude = 1 - approach;
-    restorePose(node, fielder.ready);
-    j.pelvis.position[1] = 0.85;
-    j.torso.rotation = [0.26, 0, -swing * 0.025 * amplitude];
-    j.neck.rotation = [-0.18, 0, 0];
-    j.hipL.rotation = [swing * 0.65 * amplitude, 0, 0.035];
-    j.hipR.rotation = [-swing * 0.65 * amplitude, 0, -0.035];
-    j.kneeL.rotation = [Math.max(0, -cosine) * 0.95 * amplitude, 0, 0];
-    j.kneeR.rotation = [Math.max(0, cosine) * 0.95 * amplitude, 0, 0];
-    j.shoulderL.rotation = [-swing * 0.55 * amplitude, 0, -0.10];
-    j.shoulderR.rotation = [swing * 0.55 * amplitude, 0, 0.10];
-    j.elbowL.rotation = [-0.85, 0, 0];
-    j.elbowR.rotation = [-0.85, 0, 0];
-    groundFeet(node);
-    // 몸 전체를 순간이동시키는 대신 골반의 짧은 체공만 추가한다.
-    j.pelvis.position[1] += Math.abs(swing) * 0.07 * amplitude;
+    restorePose(fielder.node, fielder.ready);
+    parts.applyRunCycle(fielder.node, elapsed, 1 - approach);
   }
 
   function finishPose(fielder, weight, reached) {
@@ -171,5 +161,5 @@
     // t=1에서는 시간에 따라 흔들리지 않는 포구/실패 포즈를 계속 유지한다.
   }
 
-  window.FIELDER_DEFENSE = { fielders, setTeam, setTeamColor, chaseBall, resetFielders, update };
+  window.FIELDER_DEFENSE = { fielders, makeFielder, setTeam, setTeamColor, chaseBall, resetFielders, update };
 })();

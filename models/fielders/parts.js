@@ -1,11 +1,11 @@
 'use strict';
 
-// 포수·야수 공통 파츠. 장면 등록과 게임 API는 index.js에서 담당한다.
+// 포수·야수·심판·주자 공통 파츠. 장면 등록은 각 통합 모듈에서 담당한다.
 (function () {
   const DEG = Math.PI / 180;
   const clamp = (n, min = 0, max = 1) => Math.min(max, Math.max(min, n));
   const smoothstep = (t) => { const n = clamp(t); return n * n * (3 - 2 * n); };
-  const { box, cylinder, sphere, plane } = window.getPrimitives();
+  const { box, cylinder, sphere, sphereMedium = sphere, sphereLow = sphere, plane } = window.getPrimitives();
   const skin = [218, 164, 119], pants = [229, 224, 211], boots = [34, 40, 47];
   const MATERIALS = {
     cloth: { specular: 0, shininess: 10 }, skin: { specular: 0, shininess: 10 },
@@ -19,9 +19,19 @@
   const plus = (a, b) => a.map((v, i) => v + b[i]);
   const unit = (v) => Math.hypot(...v) > 1e-8 ? times(v, 1 / Math.hypot(...v)) : [0, -1, 0];
 
+  const parents = new WeakMap();
+  const indexedRoots = new WeakSet();
+  function indexParents(root) {
+    for (const child of root.children ?? []) {
+      parents.set(child, root);
+      indexParents(child);
+    }
+  }
   function add(parent, id, props = {}) {
     const child = { id, children: [], ...props };
     (parent.children ??= []).push(child);
+    parents.set(child, parent);
+    if (child.children.length) indexParents(child);
     return child;
   }
   function part(parent, id, primitive, position, meshScale, color, props = {}) {
@@ -45,27 +55,26 @@
   }
   function inversePoint(m, p) { return inverseDirection(m, sub(p, Array.from(m.subarray(12, 15)))); }
   function worldMatrix(person, target) {
-    function visit(node, parent) {
-      const matrix = multiply(parent, localMatrix(node));
-      if (node === target) return matrix;
-      for (const child of node.children ?? []) {
-        const found = visit(child, matrix);
-        if (found) return found;
-      }
-      return null;
+    const chain = [];
+    let current = target;
+    while (current && current !== person) {
+      chain.push(current);
+      current = parentOf(person, current);
     }
-    const result = visit(person, identity());
-    if (!result) throw new Error(`인물 계층에서 노드를 찾을 수 없습니다: ${target?.id}`);
-    return result;
+    if (current !== person) throw new Error(`인물 계층에서 노드를 찾을 수 없습니다: ${target?.id}`);
+    let matrix = localMatrix(person);
+    for (let i = chain.length - 1; i >= 0; i--) matrix = multiply(matrix, localMatrix(chain[i]));
+    return matrix;
   }
   const worldPoint = (person, node, p) => point(worldMatrix(person, node), p);
   function parentOf(person, target) {
-    for (const child of person.children ?? []) {
-      if (child === target) return person;
-      const found = parentOf(child, target);
-      if (found) return found;
+    if (person === target) return null;
+    // add() 밖에서 조립한 기존 인물도 최초 접근 때 한 번만 부모 인덱스를 만든다.
+    if (!parents.has(target) && !indexedRoots.has(person)) {
+      indexParents(person);
+      indexedRoots.add(person);
     }
-    return null;
+    return parents.get(target) ?? null;
   }
   function relativeRotation(parent, desired) {
     const x = unit(inverseDirection(parent, Array.from(desired.subarray(0, 3))));
@@ -109,6 +118,37 @@
   const torsoMesh = { ...box, texCoords: new Float32Array([[0, 1], [1, 1], [0, 0], [0, 0], [0, 0], [0, 0]]
     .flatMap(([col, row]) => atlasUV(plane.texCoords, col, row))) };
   const sleeveMesh = { ...cylinder, texCoords: new Float32Array(atlasUV(cylinder.texCoords, 1, 0)) };
+  // 타자와 같은 곡면 알고리즘. 주자 전원이 하나의 쉘/VBO를 공유한다.
+  function createHelmetShell() {
+    const slices = 32, rings = 16;
+    const positions = [], normals = [], texCoords = [], indices = [];
+    for (let row = 0; row <= rings; row++) {
+      for (let col = 0; col <= slices; col++) {
+        const u = col / slices, v = row / rings;
+        const azimuth = (col % slices) * 2 * Math.PI / slices;
+        const polar = Math.acos(-0.53 + 0.45 * Math.sin(azimuth)) * v;
+        const p = [Math.cos(azimuth) * Math.sin(polar), Math.cos(polar), Math.sin(azimuth) * Math.sin(polar)];
+        positions.push(...p); normals.push(...p); texCoords.push(u, 1 - v);
+        if (row === 0 || col === slices) continue;
+        const bottom = row * (slices + 1) + col, top = bottom - slices - 1;
+        indices.push(top, top + 1, bottom, bottom, top + 1, bottom + 1);
+      }
+    }
+    return { positions: new Float32Array(positions), normals: new Float32Array(normals),
+      texCoords: new Float32Array(texCoords), indices: new Uint16Array(indices) };
+  }
+  const HELMET_SHELL_MESH = createHelmetShell();
+  const capMeshes = new Map();
+  function capMesh(brimScale, lowDetail) {
+    const key = `${lowDetail ? 1 : 0}|${brimScale[0]},${brimScale[1]},${brimScale[2]}`;
+    if (!capMeshes.has(key)) {
+      capMeshes.set(key, mergeMeshes([
+        { mesh: lowDetail ? sphereLow : sphereMedium, position: [0, .04, 0], scale: [.132, .095, .136] },
+        { mesh: sphereMedium, position: [0, .016, .065 + brimScale[2]], scale: brimScale, rotation: [.08, 0, 0] },
+      ]));
+    }
+    return capMeshes.get(key);
+  }
   const DECAL = {
     positions: new Float32Array([-.5, -.5, 0, .5, -.5, 0, .5, .5, 0, -.5, .5, 0]),
     normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
@@ -125,7 +165,14 @@
 
   function makeHumanoid(id, position, options = {}) {
     const { color = [40, 100, 220], height = 1.8, detail = 'medium', logo = true } = options;
+    const pantsColor = options.pantsColor ?? pants, sockColor = options.sockColor ?? boots;
+    const shoeColor = options.shoeColor ?? [47, 54, 62];
+    // undefined를 명시하면 심판 슬랙스를 텍스처 없는 무광 재질로 만들 수 있다.
+    const pantsTexture = Object.prototype.hasOwnProperty.call(options, 'pantsTexture')
+      ? options.pantsTexture : 'textures/pitcher_pants.png';
     const person = { id, position: [...position], rotation: [0, Math.atan2(position[0], position[2]), 0], children: [] };
+    person.jerseyPath = Object.prototype.hasOwnProperty.call(options, 'jerseyPath')
+      ? options.jerseyPath : 'textures/pitcher_uniform.png';
     const joints = person.joints = {};
     const outfit = person.outfit = { jersey: [], pants: [], skin: [], cap: [], gear: [], decals: [], patches: [] };
     person.decals = outfit.decals; person.patches = outfit.patches;
@@ -134,7 +181,7 @@
     }
     const facing = joint(person, 'facing', [0, 0, 0], { rotation: [0, Math.PI, 0], scale: height / 1.8 });
     person.facing = facing;
-    const pelvis = joint(facing, 'pelvis', [0, .895, 0], { primitive: 'box', meshScale: [.37, .16, .235], color: pants });
+    const pelvis = joint(facing, 'pelvis', [0, .895, 0], { primitive: 'box', meshScale: [.37, .16, .235], color: pantsColor });
     outfit.pants.push(pelvis);
     part(pelvis, `${id}_belt`, 'box', [0, .058, 0], [.376, .031, .241], boots, { castShadow: false });
     const torso = joint(pelvis, 'torso', [0, .07, 0], {
@@ -145,23 +192,26 @@
     const neck = joint(torso, 'neck', [0, .509, 0], {
       primitive: 'cylinder', meshOffset: [0, .044, 0], meshScale: [.113, .115, .113], color: skin,
     });
-    const head = joint(neck, 'head', [0, .145, 0], { primitive: 'sphere', meshScale: [.123, .132, .122], color: skin });
+    const head = joint(neck, 'head', [0, .145, 0], { primitive: detail === 'high' ? 'sphere' : detail === 'low' ? 'sphereLow' : 'sphereMedium',
+      meshScale: [.123, .132, .122], color: skin });
     outfit.skin.push(neck, head);
     if (detail === 'high') {
-      part(head, `${id}_nose`, 'sphere', [0, -.014, .117], [.025, .025, .027], skin, { castShadow: false });
-      part(head, `${id}_mouth`, 'sphere', [0, -.066, .104], [.033, .005, .008], [124, 73, 61], { castShadow: false });
+      part(head, `${id}_nose`, 'sphereLow', [0, -.014, .117], [.025, .025, .027], skin, { castShadow: false });
+      part(head, `${id}_mouth`, 'sphereLow', [0, -.066, .104], [.033, .005, .008], [124, 73, 61], { castShadow: false });
       for (const sign of [-1, 1]) {
-        part(head, `${id}_ear_${sign}`, 'sphere', [sign * .117, -.018, 0], [.023, .042, .025], skin, { castShadow: false });
-        part(head, `${id}_eye_${sign}`, 'sphere', [sign * .045, .016, .112], [.016, .012, .009], [237, 230, 215], { castShadow: false });
-        part(head, `${id}_pupil_${sign}`, 'sphere', [sign * .045, .017, .12], [.008, .009, .005], [52, 36, 30], { castShadow: false });
+        part(head, `${id}_ear_${sign}`, 'sphereLow', [sign * .117, -.018, 0], [.023, .042, .025], skin, { castShadow: false });
+        part(head, `${id}_eye_${sign}`, 'sphereLow', [sign * .045, .016, .112], [.016, .012, .009], [237, 230, 215], { castShadow: false });
+        part(head, `${id}_pupil_${sign}`, 'sphereLow', [sign * .045, .017, .12], [.008, .009, .005], [52, 36, 30], { castShadow: false });
       }
     }
     const capGroup = joint(head, 'capGroup', [0, .04, 0], { visible: options.cap !== false });
-    const crown = part(capGroup, `${id}_cap`, 'sphere', [0, .04, 0], [.132, .095, .136], color, MATERIALS.cap);
-    const brim = part(capGroup, `${id}_cap_brim`, 'sphere', [0, .016, .146], [.097, .007, .081], color,
-      { ...MATERIALS.cap, rotation: [.08, 0, 0] });
+    const brimScale = options.capBrimScale ?? [.097, .007, .081];
+    // 크라운과 챙은 같은 재질·관절이므로 한 메쉬로 그린다. 챙 노드는 기존 ID/별칭만 보존한다.
+    const crown = part(capGroup, `${id}_cap`, capMesh(brimScale, detail === 'low'), [0, 0, 0], 1, color, MATERIALS.cap);
+    const brim = part(capGroup, `${id}_cap_brim`, 'sphereMedium', [0, .016, .065 + brimScale[2]], brimScale, color,
+      { ...MATERIALS.cap, rotation: [.08, 0, 0], visible: false });
     outfit.cap.push(crown, brim); person.cap = crown;
-    if (detail !== 'low') outfit.cap.push(part(capGroup, `${id}_cap_button`, 'sphere', [0, .135, 0], [.014, .009, .014], color,
+    if (detail !== 'low') outfit.cap.push(part(capGroup, `${id}_cap_button`, 'sphereLow', [0, .135, 0], [.014, .009, .014], color,
       { ...MATERIALS.cap, castShadow: false }));
     if (logo && options.cap !== false) addEmblem(person, capGroup, `${id}_cap_emblem`, [0, .051, .137], .055, .057);
 
@@ -170,24 +220,53 @@
       outfit.jersey.push(part(shoulder, `${id}_sleeve_${side}`, sleeveMesh, [0, -.069, 0], [.155, .223, .155], color, MATERIALS.cloth));
       outfit.skin.push(part(shoulder, `${id}_upper_arm_${side}`, 'cylinder', [0, -.215, 0], [.112, .23, .112], skin));
       const elbow = joint(shoulder, `elbow${side}`, [0, -.30, 0]);
-      outfit.skin.push(part(elbow, `${id}_elbow_joint_${side}`, 'sphere', [0, 0, 0], [.055, .056, .055], skin),
+      outfit.skin.push(part(elbow, `${id}_elbow_joint_${side}`, 'sphereMedium', [0, 0, 0], [.055, .056, .055], skin),
         part(elbow, `${id}_forearm_${side}`, 'cylinder', [0, -.143, 0], [.096, .29, .096], skin));
-      const hand = joint(elbow, `hand${side}`, [0, -.29, 0], { primitive: 'sphere', meshScale: [.053, .063, .047], color: skin });
+      const hand = joint(elbow, `hand${side}`, [0, -.29, 0], { primitive: 'sphereMedium', meshScale: [.053, .063, .047], color: skin });
       outfit.skin.push(hand);
       const hip = joint(pelvis, `hip${side}`, [sign * .111, -.037, 0], {
-        primitive: 'cylinder', meshOffset: [0, -.199, 0], meshScale: [.199, .445, .194], color: pants,
+        primitive: 'cylinder', meshOffset: [0, -.199, 0], meshScale: [.199, .445, .194], color: pantsColor,
       });
       const knee = joint(hip, `knee${side}`, [0, -.419, 0]);
-      outfit.pants.push(hip, part(knee, `${id}_knee_pad_${side}`, 'sphere', [0, 0, 0], [.079, .086, .08], pants),
-        part(knee, `${id}_shin_${side}`, 'cylinder', [0, -.146, 0], [.151, .323, .152], pants));
-      part(knee, `${id}_sock_${side}`, 'cylinder', [0, -.348, 0], [.12, .12, .124], boots);
+      outfit.pants.push(hip, part(knee, `${id}_knee_pad_${side}`, 'sphereMedium', [0, 0, 0], [.079, .086, .08], pantsColor),
+        part(knee, `${id}_shin_${side}`, 'cylinder', [0, -.146, 0], [.151, .323, .152], pantsColor));
+      part(knee, `${id}_sock_${side}`, 'cylinder', [0, -.348, 0], [.12, .12, .124], sockColor, MATERIALS.cloth);
       const shoe = joint(knee, `shoe${side}`, [0, -.40, 0]);
       part(shoe, `${id}_sole_${side}`, 'box', [0, -.025, .048], [.134, .028, .237], [26, 28, 33]);
-      part(shoe, `${id}_cleat_${side}`, 'sphere', [0, .01, .05], [.073, .053, .13], [47, 54, 62]);
+      part(shoe, `${id}_cleat_${side}`, 'sphereMedium', [0, .01, .05], [.073, .053, .13], shoeColor);
     }
-    for (const p of outfit.pants) Object.assign(p, MATERIALS.cloth, { texture: 'textures/pitcher_pants.png' });
+    for (const p of outfit.pants) Object.assign(p, MATERIALS.cloth, { texture: pantsTexture });
     for (const p of outfit.skin) Object.assign(p, MATERIALS.skin, { texture: 'textures/player_skin.png' });
     return person;
+  }
+
+  function makeHelmet(person, { earflaps = 'both', logo = true } = {}) {
+    if (person.helmet) return person.helmet;
+    person.joints.capGroup.visible = false;
+    person.outfit.cap = [];
+    const group = person.joints.helmetGroup = add(person.joints.head, `${person.id}_helmetGroup`, {
+      position: [0, .03, 0], rotation: [0, 0, 0],
+    });
+    const material = { ...MATERIALS.helmet, texture: 'textures/batter_helmet.png',
+      tintPath: 'textures/batter_helmet.png', tintChannel: 'cap', tintFactor: 1 };
+    const color = [...person.cap.color];
+    function shell(name, position, scale, primitive = 'sphereMedium', extra = {}) {
+      const node = part(group, `${person.id}_helmet_${name}`, primitive, position, scale, color, { ...material, ...extra });
+      person.outfit.gear.push(node);
+      return node;
+    }
+    person.cap = shell('shell', [0, .035, -.008], [.15, .13, .155], HELMET_SHELL_MESH);
+    shell('brim', [0, .012, .148], [.103, .011, .053], 'sphereMedium', { rotation: [.12, 0, 0] });
+    for (const [side, sign] of [['L', 1], ['R', -1]]) {
+      if (earflaps !== 'both' && earflaps !== side) continue;
+      shell(`earflap_${side}`, [sign * .132, -.048, .025], [.026, .072, .063]);
+      part(group, `${person.id}_helmet_earhole_${side}`, 'sphereLow', [sign * .157, -.066, .046],
+        [.004, .018, .021], [24, 28, 34], { specular: .05, shininess: 10, castShadow: false });
+    }
+    shell('neckguard', [0, -.041, -.118], [.114, .049, .047]);
+    if (logo) addEmblem(person, group, `${person.id}_helmet_emblem`, [0, .05, .148], .058, .060);
+    person.helmet = group;
+    return group;
   }
 
   // 정적인 글러브 손가락/엄지는 한 메쉬로 묶어 인물 간 공유한다.
@@ -208,13 +287,13 @@
     return { positions: new Float32Array(positions), normals: new Float32Array(normals), texCoords: new Float32Array(texCoords), indices: new Uint16Array(indices) };
   }
   function gloveMesh(first) {
-    const pieces = [{ mesh: sphere, scale: [.098, .105, .041] }];
+    const pieces = [{ mesh: sphereMedium, scale: [.098, .105, .041] }];
     if (first) {
-      pieces.push({ mesh: sphere, position: [0, -.064, 0], scale: [.10, .11, .043] });
+      pieces.push({ mesh: sphereMedium, position: [0, -.064, 0], scale: [.10, .11, .043] });
     } else {
-      for (let i = 0; i < 4; i++) pieces.push({ mesh: sphere, position: [(i - 1.5) * .044, -.085 + Math.abs(i - 1.5) * .009, 0], scale: [.027, .08, .039], rotation: [0, 0, -(1.5 - i) * .13] });
+      for (let i = 0; i < 4; i++) pieces.push({ mesh: sphereMedium, position: [(i - 1.5) * .044, -.085 + Math.abs(i - 1.5) * .009, 0], scale: [.027, .08, .039], rotation: [0, 0, -(1.5 - i) * .13] });
     }
-    pieces.push({ mesh: sphere, position: [-.104, -.018, .009], scale: [.044, .085, .043], rotation: [0, 0, .65] });
+    pieces.push({ mesh: sphereMedium, position: [-.104, -.018, .009], scale: [.044, .085, .043], rotation: [0, 0, .65] });
     return mergeMeshes(pieces);
   }
   const gloveMeshes = { first: gloveMesh(true), standard: gloveMesh(false) };
@@ -223,7 +302,7 @@
     const node = add(person.joints.handL, `${person.id}_glove`, { position: [0, -.02, .025], rotation: [0, 0, 0], scale: size });
     const leather = { texture: 'textures/pitcher_glove.png', ...MATERIALS.glove };
     part(node, `${person.id}_glove_shell`, gloveMeshes[kind === 'first' ? 'first' : 'standard'], [0, 0, 0], [1, 1, 1], [142, 86, 45], leather);
-    const pocket = part(node, `${person.id}_glove_pocket`, 'sphere', [0, 0, .04], [.071, .08, .014], [77, 43, 24], { ...leather, castShadow: false });
+    const pocket = part(node, `${person.id}_glove_pocket`, 'sphereMedium', [0, 0, .04], [.071, .08, .014], [77, 43, 24], { ...leather, castShadow: false });
     part(node, `${person.id}_glove_web`, 'box', [-.06, -.095, .023], [.073, .07, .022], [112, 66, 34], { ...leather, castShadow: false });
     part(node, `${person.id}_glove_strap`, 'box', [0, .061, -.04], [.13, .037, .022], [105, 60, 30], { ...leather, castShadow: false });
     person.glove = { node, pocket };
@@ -236,8 +315,10 @@
   }
   function restorePose(person, pose) {
     for (const [name, transform] of Object.entries(pose)) {
-      person.joints[name].position = [...transform.position];
-      person.joints[name].rotation = [...transform.rotation];
+      const node = person.joints[name];
+      const position = node.position ?? (node.position = [0, 0, 0]);
+      const rotation = node.rotation ?? (node.rotation = [0, 0, 0]);
+      for (let i = 0; i < 3; i++) { position[i] = transform.position[i]; rotation[i] = transform.rotation[i]; }
     }
   }
   function groundFeet(person) {
@@ -247,6 +328,24 @@
     person.joints.pelvis.position[1] += (person.position[1] - low) / up;
   }
 
+  // 호출자가 기준 포즈를 복구한 뒤 적용한다. 야수 질주와 후속 주루 모션이 공유한다.
+  function applyRunCycle(person, elapsed, amplitude = 1) {
+    const j = person.joints, weight = clamp(amplitude), phase = elapsed * 13;
+    const swing = Math.sin(phase), cosine = Math.cos(phase);
+    j.pelvis.position[1] = .85;
+    j.torso.rotation = [.26, 0, -swing * .025 * weight];
+    j.neck.rotation = [-.18, 0, 0];
+    j.hipL.rotation = [swing * .65 * weight, 0, .035];
+    j.hipR.rotation = [-swing * .65 * weight, 0, -.035];
+    j.kneeL.rotation = [Math.max(0, -cosine) * .95 * weight, 0, 0];
+    j.kneeR.rotation = [Math.max(0, cosine) * .95 * weight, 0, 0];
+    j.shoulderL.rotation = [-swing * .55 * weight, 0, -.10];
+    j.shoulderR.rotation = [swing * .55 * weight, 0, .10];
+    j.elbowL.rotation = [-.85, 0, 0]; j.elbowR.rotation = [-.85, 0, 0];
+    groundFeet(person);
+    j.pelvis.position[1] += Math.abs(swing) * .07 * weight;
+  }
+
   const versions = new WeakMap();
   function wearTeam(person, team, bodyColor) {
     const version = {};
@@ -254,7 +353,7 @@
     const outfit = person.outfit;
     const jersey = bodyColor ?? team.color, cap = team.cap ?? team.color;
     const groups = [
-      [outfit.jersey, 'textures/pitcher_uniform.png', jersey],
+      [outfit.jersey, person.jerseyPath, jersey],
       [outfit.cap, 'textures/pitcher_cap.png', cap],
     ];
     // 장비는 tintPath와 tintChannel로 상의/모자 색을 선택한다.
@@ -275,6 +374,7 @@
     }
   }
 
-  window.FIELDER_PARTS = { DEG, MATERIALS, tone, cropUV, clamp, smoothstep, add, part, addEmblem, makeHumanoid, makeGlove, mergeMeshes,
-    torsoMesh, sleeveMesh, snapshotPose, restorePose, groundFeet, worldMatrix, worldPoint, aimWorld, solveArm, wearTeam };
+  window.FIELDER_PARTS = { DEG, MATERIALS, tone, cropUV, clamp, smoothstep, add, part, addEmblem, makeHumanoid, makeGlove, makeHelmet, mergeMeshes,
+    torsoMesh, sleeveMesh, HELMET_SHELL_MESH, snapshotPose, restorePose, groundFeet, applyRunCycle,
+    worldMatrix, worldPoint, aimWorld, solveArm, wearTeam };
 })();

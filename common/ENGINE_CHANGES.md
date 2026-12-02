@@ -12,7 +12,7 @@
 | 5. 카메라 near / far 설정 | `ACTIVE_CAMERA.near`, `ACTIVE_CAMERA.far` | 0.1 / 200 (예전과 같음) |
 | 6. 반투명 · 빛 번짐 (alpha blending) | 노드의 `blend`, `opacity` | 불투명 (예전과 같음) |
 
-`matrix.js`, `primitives.js`, `provided_sphere_data.js`, `style.css`는 바꾸지 않았습니다.
+아래 기능을 처음 추가했을 때는 `matrix.js`, `primitives.js`, `provided_sphere_data.js`, `style.css`를 변경하지 않았습니다. 이후 성능 최적화로 `matrix.js`와 `primitives.js`를 확장했으며, 내용은 마지막 절에 정리했습니다.
 
 ---
 
@@ -69,7 +69,7 @@ window.ACTIVE_CAMERA = {
 
 ### 1. 그림자 (shadow mapping)
 한 프레임을 **두 번** 그립니다.
-1. **그림자 패스:** 주 광원 쪽에서 직교 투영(`orthographic`)으로 장면을 보고, 각 픽셀의 깊이를 2048×2048 텍스처에 저장합니다.
+1. **그림자 패스:** 주 광원 쪽에서 직교 투영(`orthographic`)으로 장면을 보고, 각 픽셀의 깊이를 1024×1024 텍스처에 저장합니다.
    - WebGL1에는 깊이 텍스처가 기본으로 없어서, 깊이(0~1)를 RGBA 8비트 네 칸에 나눠 저장합니다 (`packDepth` / `unpackDepth`).
 2. **화면 패스:** 픽셀마다 광원 시점 좌표를 구해, 저장된 깊이보다 멀면 그림자로 처리합니다.
    - **bias:** 같은 면이 자기 자신을 가리는 줄무늬(shadow acne)를 막는 여유값. 빛이 비스듬할수록 크게 줍니다.
@@ -139,3 +139,17 @@ color = mix(color, fogColor, fogAmount)
 - 버튼은 역할 1 스크립트가 `.controls .control-group`에 직접 추가합니다 (시점 3~6, 버튼 11, 시간 슬라이더, 시점 초기화).
 - 역할 1이 내보내는 함수: `setTimeOfDay(시간)`, `getTimeOfDay()`, `setDayNight('day'|'night')`, `toggleDayNight()`, `setCameraPreset('pitcher'|'batter'|'overview'|'top')`, `resetCamera()`, `STADIUM_INFO`, `SUN`.
 - 역할 1 카메라가 쓰는 키: **W A S D Q E Space 방향키 Shift R**. 게임 조작에 같은 키를 쓰면 알려 주세요.
+
+## 렌더링 성능 최적화
+
+[렌더링 프레임 드랍 원인 분석 및 단계별 성능 최적화 계획](https://app.notion.com/p/42abcc84e50e81ee81b3de7f0738902a)의 1~5단계를 코드에 반영했습니다.
+
+- 생성 텍스처는 Canvas 객체를 직접 전달합니다. 객체는 WeakMap, 이미지 경로는 원문 문자열 Map, 단색은 RGB 정수 키로 캐싱하며 노드별 마지막 텍스처도 저장합니다. 동일 Canvas를 수정하는 경우 노드의 `textureVersion`을 증가시키면 다시 업로드합니다. 현재 틴트·도시·조명·전광판·홈런 이미지는 생성 완료된 Canvas를 재사용합니다.
+- 인물 계층은 부모 WeakMap과 조상 체인을 사용합니다. 포수의 정지 목표와 주자의 상체 대기에는 반복 IK·접지 계산을 수행하지 않으며, 포즈 복원은 기존 배열을 제자리에서 갱신합니다.
+- 그림자 해상도는 1024이며 PCF 바이어스는 텍셀 크기에 연동합니다. 그림자 행렬 비교용 스냅샷은 렌더 행렬과 분리해 재사용 버퍼가 바뀌어도 그림자 갱신을 감지합니다.
+- 기존 고밀도 `sphere`를 유지하면서 반지름 1의 `sphereMedium`(12×8), `sphereLow`(8×6)를 추가했습니다. 소형 인체·장비·폭죽을 경량화하고 모자·포수 끈·심판 장식의 동일 재질 고정 파츠를 병합했습니다.
+- 불투명·그림자 큐는 메쉬별로 정렬하며 반투명 큐 순서는 유지합니다. 메쉬·텍스처·재질 uniform 상태가 바뀔 때만 바인딩하고, 텍스처 업로드와 패스 전환도 바인딩 캐시에 반영합니다.
+- `multiplyInto(out, a, b)`와 법선·MVP 스크래치 버퍼를 사용합니다. 노드별 변환 버퍼, 프레임 큐, 점광원 배열도 재사용합니다. 기존 `multiply(a, b)`는 새 행렬을 반환하는 호출 규약을 유지합니다.
+- UI 오버레이 배치는 매 프레임 호출 대신 초기화·resize·scroll·Canvas ResizeObserver 이벤트에서 갱신합니다.
+
+앞선 사용자 방침에 따라 테스트·빌드·브라우저 실행·프로파일링은 수행하지 않았습니다. 계획에 기재된 절감 수치를 이번 수정의 실측 결과로 간주하지 않습니다.

@@ -135,22 +135,22 @@
       primitive: 'sphere', meshScale: [0.123, 0.132, 0.122], color: skin,
     });
     outfit.skin.push(neck, head);
-    part(head, 'nose', 'sphere', [0, -0.014, 0.117], [0.025, 0.025, 0.027], skin, smallDetail);
-    part(head, 'mouth', 'sphere', [0, -0.066, 0.104], [0.033, 0.005, 0.008], [124, 73, 61], smallDetail);
+    part(head, 'nose', 'sphereLow', [0, -0.014, 0.117], [0.025, 0.025, 0.027], skin, smallDetail);
+    part(head, 'mouth', 'sphereLow', [0, -0.066, 0.104], [0.033, 0.005, 0.008], [124, 73, 61], smallDetail);
 
     for (const [side, sign] of [['L', 1], ['R', -1]]) {
-      part(head, `ear_${side}`, 'sphere', [sign * 0.117, -0.018, 0], [0.023, 0.042, 0.025], skin, smallDetail);
-      part(head, `eye_${side}`, 'sphere', [sign * 0.045, 0.016, 0.112], [0.022, 0.012, 0.009], [237, 230, 215], smallDetail);
-      part(head, `pupil_${side}`, 'sphere', [sign * 0.045, 0.017, 0.12], [0.009, 0.009, 0.005], [52, 36, 30], smallDetail);
+      part(head, `ear_${side}`, 'sphereLow', [sign * 0.117, -0.018, 0], [0.023, 0.042, 0.025], skin, smallDetail);
+      part(head, `eye_${side}`, 'sphereLow', [sign * 0.045, 0.016, 0.112], [0.022, 0.012, 0.009], [237, 230, 215], smallDetail);
+      part(head, `pupil_${side}`, 'sphereLow', [sign * 0.045, 0.017, 0.12], [0.009, 0.009, 0.005], [52, 36, 30], smallDetail);
 
       const shoulder = joint(torso, `shoulder${side}`, `shoulder_${side}`, [sign * 0.228, 0.442, 0]);
       outfit.jersey.push(part(shoulder, `sleeve_${side}`, sleeveMesh, [0, -0.069, 0], [0.155, 0.223, 0.155], jerseyColor));
       outfit.skin.push(part(shoulder, `upper_arm_${side}`, 'cylinder', [0, -0.215, 0], [0.112, 0.23, 0.112], skin));
       const elbow = joint(shoulder, `elbow${side}`, `elbow_${side}`, [0, -0.30, 0]);
-      outfit.skin.push(part(elbow, `elbow_joint_${side}`, 'sphere', [0, 0, 0], [0.055, 0.056, 0.055], skin),
+      outfit.skin.push(part(elbow, `elbow_joint_${side}`, 'sphereMedium', [0, 0, 0], [0.055, 0.056, 0.055], skin),
         part(elbow, `forearm_${side}`, 'cylinder', [0, -0.143, 0], [0.096, 0.29, 0.096], skin));
       const hand = joint(elbow, `hand${side}`, `hand_${side}`, [0, -0.29, 0], {
-        primitive: 'sphere', meshScale: [0.053, 0.063, 0.047], color: skin,
+        primitive: 'sphereMedium', meshScale: [0.053, 0.063, 0.047], color: skin,
       });
       outfit.skin.push(hand);
 
@@ -158,31 +158,31 @@
         primitive: 'cylinder', meshOffset: [0, -0.199, 0], meshScale: [0.199, 0.445, 0.194], color: pantsColor,
       });
       const knee = joint(hip, `knee${side}`, `knee_${side}`, [0, -0.419, 0]);
-      outfit.pants.push(hip, part(knee, `knee_pad_${side}`, 'sphere', [0, 0, 0], [0.079, 0.086, 0.08], pantsColor),
+      outfit.pants.push(hip, part(knee, `knee_pad_${side}`, 'sphereMedium', [0, 0, 0], [0.079, 0.086, 0.08], pantsColor),
         part(knee, `shin_${side}`, 'cylinder', [0, -0.146, 0], [0.151, 0.323, 0.152], pantsColor));
       part(knee, `sock_${side}`, 'cylinder', [0, -0.348, 0], [0.12, 0.12, 0.124], bootColor);
       const shoe = joint(knee, `shoe${side}`, `shoe_${side}`, [0, -0.40, 0]);
       part(shoe, `sole_${side}`, 'box', [0, -0.025, 0.048], [0.134, 0.028, 0.237], [26, 28, 33]);
-      part(shoe, `cleat_${side}`, 'sphere', [0, 0.01, 0.05], [0.073, 0.053, 0.13], [47, 54, 62]);
+      part(shoe, `cleat_${side}`, 'sphereMedium', [0, 0.01, 0.05], [0.073, 0.053, 0.13], [47, 54, 62]);
     }
 
     if (role === 'pitcher') {
       const cap = joint(head, 'capGroup', 'cap_group', [0, 0.04, 0]);
       const cloth = { specular: 0.08, shininess: 10 };
       outfit.cap = [
-        part(cap, 'cap_crown', 'sphere', [0, 0.04, 0], [0.132, 0.095, 0.136], headgearColor, cloth),
-        part(cap, 'cap_brim', 'sphere', [0, 0.016, 0.146], [0.097, 0.007, 0.081], headgearColor,
+        part(cap, 'cap_crown', 'sphereMedium', [0, 0.04, 0], [0.132, 0.095, 0.136], headgearColor, cloth),
+        part(cap, 'cap_brim', 'sphereMedium', [0, 0.016, 0.146], [0.097, 0.007, 0.081], headgearColor,
           { ...cloth, rotation: [0.08, 0, 0] }),
-        part(cap, 'cap_button', 'sphere', [0, 0.135, 0], [0.014, 0.009, 0.014], headgearColor, { ...cloth, ...smallDetail }),
+        part(cap, 'cap_button', 'sphereLow', [0, 0.135, 0], [0.014, 0.009, 0.014], headgearColor, { ...cloth, ...smallDetail }),
       ];
       emblem(cap, 'cap', [0, 0.051, 0.137], 0.055, 0.057);
       const leatherColor = [121, 74, 42];
       const leather = { specular: 0.18, shininess: 14 };
       const glove = joint(joints.handL, 'glove', 'glove', [0, 0, 0.035], { rotation: [-0.35, 0, -0.25] });
       outfit.glove = [
-        part(glove, 'glove_palm', 'sphere', [0, -0.028, 0.023], [0.094, 0.092, 0.053], leatherColor, leather),
-        part(glove, 'glove_fingers', 'sphere', [0.009, -0.10, 0.032], [0.084, 0.072, 0.044], leatherColor, leather),
-        part(glove, 'glove_thumb', 'sphere', [-0.067, -0.034, 0.040], [0.043, 0.074, 0.042], leatherColor,
+        part(glove, 'glove_palm', 'sphereMedium', [0, -0.028, 0.023], [0.094, 0.092, 0.053], leatherColor, leather),
+        part(glove, 'glove_fingers', 'sphereMedium', [0.009, -0.10, 0.032], [0.084, 0.072, 0.044], leatherColor, leather),
+        part(glove, 'glove_thumb', 'sphereMedium', [-0.067, -0.034, 0.040], [0.043, 0.074, 0.042], leatherColor,
           { ...leather, rotation: [0, 0, -0.32] }),
       ];
     } else {
@@ -190,13 +190,13 @@
       const plastic = { specular: 0.9, shininess: 64 };
       outfit.helmet = [
         part(helmet, 'helmet_shell', createHelmetShell(), [0, 0.035, -0.008], [0.15, 0.13, 0.155], headgearColor, plastic),
-        part(helmet, 'helmet_brim', 'sphere', [0, 0.012, 0.148], [0.103, 0.011, 0.053], headgearColor,
+        part(helmet, 'helmet_brim', 'sphereMedium', [0, 0.012, 0.148], [0.103, 0.011, 0.053], headgearColor,
           { ...plastic, rotation: [0.12, 0, 0] }),
-        part(helmet, 'helmet_earflap', 'sphere', [0.132, -0.048, 0.025], [0.026, 0.072, 0.063], headgearColor,
+        part(helmet, 'helmet_earflap', 'sphereMedium', [0.132, -0.048, 0.025], [0.026, 0.072, 0.063], headgearColor,
           { ...plastic, rotation: [0, 0, -0.15] }),
-        part(helmet, 'helmet_neckguard', 'sphere', [0, -0.041, -0.118], [0.114, 0.049, 0.047], headgearColor, plastic),
+        part(helmet, 'helmet_neckguard', 'sphereMedium', [0, -0.041, -0.118], [0.114, 0.049, 0.047], headgearColor, plastic),
       ];
-      part(helmet, 'helmet_earhole', 'sphere', [0.157, -0.066, 0.046], [0.004, 0.018, 0.021], [24, 28, 34], smallDetail);
+      part(helmet, 'helmet_earhole', 'sphereLow', [0.157, -0.066, 0.046], [0.004, 0.018, 0.021], [24, 28, 34], smallDetail);
       emblem(helmet, 'helmet', [0, 0.05, 0.148], 0.058, 0.06);
       const grip = joint(joints.handR, 'batPivot', 'bat_pivot', [0, 0, 0], {
         primitive: createBatMesh(), meshScale: 1, color: [175, 125, 70], specular: 0.14,

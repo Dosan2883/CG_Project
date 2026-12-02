@@ -45,7 +45,7 @@
       ctx.font = /[0-9X]/.test(g) ? 'bold 84px "Arial Black", Arial, sans-serif' : 'bold 70px "Noto Sans KR", sans-serif';
       ctx.fillText(g, CELL * (i + 0.5), CELL * 0.54);
     });
-    return canvas.toDataURL(); // 배경 투명 → 판에 blend: 'alpha'
+    return canvas; // 배경 투명 → 판에 blend: 'alpha'
   }
   const ATLAS = { white: makeAtlas('#ffffff'), yellow: makeAtlas('#ffd84a'), sky: makeAtlas('#9ecbff') };
 
@@ -88,7 +88,7 @@
     ctx.beginPath();
     ctx.arc(32, 32, 26, 0, Math.PI * 2);
     ctx.fill();
-    return canvas.toDataURL();
+    return canvas;
   }
   const LAMP = { off: makeLamp('#2a2f3a'), B: makeLamp('#4cd964'), S: makeLamp('#ffcc00'), O: makeLamp('#ff3b30') };
 
@@ -147,7 +147,7 @@
     ctx.fillStyle = '#9aa6bf';
     ctx.textAlign = 'center';
     for (const k of ['B', 'S', 'O']) ctx.fillText(k, px(LAMPS[k].label), py(ROW.bottom));
-    return canvas.toDataURL();
+    return canvas;
   }
 
   // ------------------------------------------------------------------

@@ -96,9 +96,31 @@
     };
   }
 
+  // 반지름 1의 경량 UV 구. 기존 제공 구와 좌표·크기 규약을 공유한다.
+  function createUnitSphere(slices, rings) {
+    const positions = [], normals = [], texCoords = [], indices = [];
+    for (let row = 0; row <= rings; row++) {
+      const v = row / rings, polar = v * Math.PI;
+      const radius = Math.sin(polar), y = Math.cos(polar);
+      for (let col = 0; col <= slices; col++) {
+        const u = col / slices, azimuth = (col % slices) / slices * Math.PI * 2;
+        const x = radius * Math.cos(azimuth), z = radius * Math.sin(azimuth);
+        positions.push(x, y, z); normals.push(x, y, z); texCoords.push(u, 1 - v);
+        if (row === rings || col === slices) continue;
+        const a = row * (slices + 1) + col, b = a + 1, c = a + slices + 1;
+        indices.push(a, b, c, b, c + 1, c);
+      }
+    }
+    return { positions: new Float32Array(positions), normals: new Float32Array(normals),
+      texCoords: new Float32Array(texCoords), indices: new Uint16Array(indices) };
+  }
+
+  let primitiveRegistry;
   window.getPrimitives = function getPrimitives() {
-    return {
+    return primitiveRegistry ??= {
       sphere: window.getProvidedSphere(),
+      sphereMedium: createUnitSphere(12, 8),
+      sphereLow: createUnitSphere(8, 6),
       box: createUnitBox(),
       plane: createUnitPlane(),
       cylinder: createUnitCylinder(),

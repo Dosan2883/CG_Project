@@ -38,7 +38,7 @@ Term_Project/
 2. `common/provided_sphere_data.js`
 3. `common/primitives.js`
 4. `models/stadium_camera/`의 스크립트 → `models/pitcher_batter/models.js` → `uniforms.js` → `motion.js`
-5. `models/fielders/parts.js` → `catcher.js` → `fielders.js` → `index.js` → `models/game/`의 스크립트
+5. `models/fielders/parts.js` → `catcher.js` → `fielders.js` → `umpires.js` → `runners.js` → `index.js` → `models/game/`의 스크립트
 6. `common/app.js`
 
 브라우저의 Canvas에서 팀 색 텍스처를 합성할 수 있도록 프로젝트 폴더를 로컬 HTTP 서버로 열어 실행합니다.
@@ -75,7 +75,8 @@ WebGL 버퍼(`gl.createBuffer`)나 드로우 콜(`gl.drawElements`)을 직접 �
 | `meshOffset` | `[x, y, z]` | `[0, 0, 0]` | **[자식에게 상속 안 됨]** 관절(회전축) 위치에서 현재 도형 중심만 이동시킬 오프셋 |
 | `meshScale` | `number \| [sx, sy, sz]` | `1` | **[자식에게 상속 안 됨]** 현재 도형의 실제 가로·세로·두께 크기 |
 | `color` | `[R, G, B]` | `[200, 200, 200]` | 기본 색상 (`0 ~ 255` 정수 배열). 텍스처가 없거나 로딩 전일 때 표시됨 |
-| `texture` | `string` | `undefined` | 텍스처 이미지 경로. 지정 시 자동으로 텍스처 생성 및 캐싱 |
+| `texture` | `string \| HTMLCanvasElement` | `undefined` | 이미지 경로 또는 완성된 Canvas. 경로·객체별로 업로드 결과를 캐싱하며 Canvas는 PNG 인코딩 없이 직접 업로드 |
+| `textureVersion` | `number` | `0` | 같은 Canvas 내용을 수정했을 때 증가시키면 다음 드로에서 다시 업로드. 생성 후 수정하지 않는 Canvas는 생략 |
 | `emissive` | `boolean` | `false` | `true`이면 조명 계산을 무시하고 원래 색/텍스처 그대로 발광 (태양, 가로등 전구용) |
 | `children` | `Array<ModelNode>` | `[]` | 자식 모델 노드 배열 (Transform Hierarchy) |
 
@@ -89,6 +90,8 @@ WebGL 버퍼(`gl.createBuffer`)나 드로우 콜(`gl.drawElements`)을 직접 �
 | `'plane'` | `(0, 0, 0)` | XZ 평면 가로 `1` × 세로 `1` (`y = 0`, 법선 `+Y`) | 외야 잔디 바닥, 내야 흙 바닥 |
 | `'cylinder'` | `(0, 0, 0)` | 반지름 `0.5` (지름 `1`), Y축 높이 `1` (`y: -0.5 ~ +0.5`) | 야구 배트, 파울 폴대, 가로등 기둥 |
 | `'sphere'` | `(0, 0, 0)` | **반지름 `1.0` (지름 `2.0`, `-1.0 ~ +1.0`)** | 야구공, 선수 머리/손, 투수 마운드, 가로등 전구 |
+| `'sphereMedium'` | `(0, 0, 0)` | 반지름 `1.0`, 12×8 분할 | 관절·손·모자·신발·글러브 등 |
+| `'sphereLow'` | `(0, 0, 0)` | 반지름 `1.0`, 8×6 분할 | 얼굴 소품·단추·원거리 인물·폭죽 등 |
 | 커스텀 객체 | 직접 정의 | `{ positions, normals, texCoords, indices }` | 직접 생성한 특수 메쉬도 `primitive`에 바로 넣으면 자동 버퍼링됨 |
 
 ### 4.3 핵심 원리: `position`/`scale` vs `meshOffset`/`meshScale` 분리

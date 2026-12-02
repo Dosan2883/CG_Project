@@ -201,14 +201,17 @@
 
   // 메쉬는 한 번 생성하고, 장비를 움직일 때에는 관절 행렬만 갱신한다.
   const HELMET_MESH = helmetMesh(), CAGE_MESH = cageMesh(), CHEST_MESH = chestMesh();
-  const { sphere, box } = window.getPrimitives();
+  const { sphereMedium, box } = window.getPrimitives();
+  const CALF_STRAPS_MESH = P.mergeMeshes(Array.from({ length: 3 }, (_, i) => ({
+    mesh: box, position: [0, -.115 - i * .095, -.071], scale: [.174, .027, .022],
+  })));
   const shin = shinMesh();
   const SHIN_MESH = { L: P.cropUV(shin, [0.09, 0.04, 0.41, 0.72]), R: P.cropUV(shin, [0.59, 0.04, 0.91, 0.72]) };
   const LEG_PATCH = Object.fromEntries(['L', 'R'].map((side) => {
     const offset = side === 'L' ? 0 : 0.5, region = [0.20 + offset, 0.30, 0.30 + offset, 0.47];
-    return [side, { sphere: P.cropUV(sphere, region), box: P.cropUV(box, region) }];
+    return [side, { sphere: P.cropUV(sphereMedium, region), box: P.cropUV(box, region) }];
   }));
-  const SHOULDER_MESH = P.cropUV(sphere, [0.37, 0.35, 0.63, 0.62]);
+  const SHOULDER_MESH = P.cropUV(sphereMedium, [0.37, 0.35, 0.63, 0.62]);
   const MITT_RIM_MESH = mittRimMesh(), MITT_CUP_MESH = mittCupMesh();
   const person = P.makeHumanoid('catcher', [0, 0, 1.15], { logo: false, cap: false, detail: 'high' });
   const j = person.joints;
@@ -226,7 +229,7 @@
   const helmet = equip(j.head, 'helmet_shell', HELMET_MESH, [0, 0.035, 0], [0.158, 0.155, 0.158], [35, 60, 115], helmetMaterial);
   person.cap = helmet;
   for (const sign of [-1, 1]) {
-    equip(j.head, `helmet_ear_${sign}`, 'sphere', [sign * 0.145, -0.039, -0.002], [0.026, 0.082, 0.09], [35, 60, 115], helmetMaterial);
+    equip(j.head, `helmet_ear_${sign}`, 'sphereMedium', [sign * 0.145, -0.039, -0.002], [0.026, 0.082, 0.09], [35, 60, 115], helmetMaterial);
   }
   P.addEmblem(person, j.head, 'catcher_helmet_emblem', [0, 0.132, 0.146], 0.052);
   const mask = equip(j.head, 'mask_cage', CAGE_MESH, [0, 0, 0], 1, [35, 38, 44], METAL);
@@ -261,7 +264,10 @@
         { ...legMaterial, rotation: [0, sign * 0.2, 0] });
     }
     for (let i = 0; i < 3; i++) {
-      equip(knee, `calf_strap_${side}_${i}`, 'box', [0, -0.115 - i * 0.095, -0.071], [0.174, 0.027, 0.022], [34, 38, 45], NO_SHADOW);
+      // 같은 무릎·재질의 세 끈을 한 번에 그리며 나머지 ID는 숨은 별칭으로 보존한다.
+      equip(knee, `calf_strap_${side}_${i}`, i === 0 ? CALF_STRAPS_MESH : 'box',
+        i === 0 ? [0, 0, 0] : [0, -0.115 - i * 0.095, -0.071],
+        i === 0 ? 1 : [0.174, 0.027, 0.022], [34, 38, 45], { ...NO_SHADOW, visible: i === 0 });
     }
     const foot = equip(shoe, `foot_plate_${side}`, LEG_PATCH[side].sphere, [0, 0.046, 0.074], [0.08, 0.023, 0.13], LEG_COLOR,
       { ...legMaterial, castShadow: false });
@@ -274,7 +280,7 @@
   part(mitt, 'catcher_mitt_rim', MITT_RIM_MESH, [0, 0, 0], 1, LEATHER, mittMaterial);
   part(mitt, 'catcher_mitt_cup', MITT_CUP_MESH, [0, 0, 0.009], 1, [255, 255, 255],
     { ...P.MATERIALS.mitt, texture: 'textures/catcher_mitt.png' });
-  part(mitt, 'catcher_mitt_back', 'sphere', [0, 0, -0.018], [0.14, 0.15, 0.037], LEATHER, mittMaterial);
+  part(mitt, 'catcher_mitt_back', 'sphereMedium', [0, 0, -0.018], [0.14, 0.15, 0.037], LEATHER, mittMaterial);
   part(mitt, 'catcher_mitt_backstrap', 'box', [0, -0.07, -0.06], [0.15, 0.042, 0.017], LEATHER, { ...NO_SHADOW, ...mittMaterial });
   for (let i = 0; i < 3; i++) {
     part(mitt, `catcher_mitt_web_${i}`, 'box', [0.052 + i * 0.022, 0.093 - i * 0.01, 0.047], [0.014, 0.072, 0.009], LEATHER,
@@ -285,6 +291,7 @@
 
   const standing = P.snapshotPose(person);
   let currentTarget = [...REST], motion = null, phase = 'ready';
+  const lastAppliedTarget = [NaN, NaN, NaN];
   function inverseDirection(matrix, vector) {
     return [vecDot(Array.from(matrix.subarray(0, 3)), vector), vecDot(Array.from(matrix.subarray(4, 7)), vector),
       vecDot(Array.from(matrix.subarray(8, 11)), vector)];
@@ -329,6 +336,7 @@
     // 맨손은 타구·파울에 노출되지 않도록 오른쪽 골반 뒤에 감춘다.
     P.solveArm(person, 'R', P.worldPoint(person, j.pelvis, [-0.17, 0.025, -0.04]));
     P.aimWorld(person, j.handR, [0, Math.PI, 0]);
+    for (let i = 0; i < 3; i++) lastAppliedTarget[i] = target[i];
   }
 
   function catchAt(target, duration = 0.45) {
@@ -371,7 +379,9 @@
         }
       }
     }
-    applyPose(currentTarget);
+    // 대기·포구 유지 중 목표가 같으면 IK와 접지를 반복하지 않는다.
+    // motion이 마지막 프레임에 null이 되어도 바뀐 최종 목표는 한 번 적용한다.
+    if (currentTarget.some((value, i) => value !== lastAppliedTarget[i])) applyPose(currentTarget);
   }
 
   resetPose();

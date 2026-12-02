@@ -8,7 +8,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const modules = ['models/fielders/parts.js', 'models/fielders/catcher.js',
-  'models/fielders/fielders.js', 'models/fielders/index.js'];
+  'models/fielders/fielders.js', 'models/fielders/umpires.js',
+  'models/fielders/runners.js', 'models/fielders/index.js'];
 function scripts() {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   return Array.from(html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g), (m) => m[1]);
@@ -48,7 +49,7 @@ function setup({ game = false } = {}) {
     at: (t) => { clock = t; }, load };
 }
 
-test('main entry replaces the legacy fielders script with the four modules in dependency order', () => {
+test('main entry replaces the legacy fielders script with the modules in dependency order', () => {
   const ordered = scripts();
   assert.equal(ordered.includes('models/fielders.js'), false);
   assert.deepEqual(ordered.filter((file) => file.startsWith('models/fielders/')), modules);

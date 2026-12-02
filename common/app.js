@@ -28,7 +28,7 @@ function findNodeById(rootNode, targetId) {
 
   // 최대 보조 점광원 개수 (조명탑·지붕 조명 등). 셰이더 배열 크기와 같아야 합니다.
   const MAX_POINT_LIGHTS = 8;
-  const SHADOW_MAP_SIZE = 2048;
+  const SHADOW_MAP_SIZE = 1024;
 
   const vertexShaderSource = `
     attribute vec3 aPosition;
@@ -111,8 +111,8 @@ function findNodeById(rootNode, targetId) {
       if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 || p.z > 1.0) return 1.0;
 
       // 같은 면이 자기 자신을 가리는 줄무늬(shadow acne)를 막는 여유값. 빛이 비스듬할수록 크게
-      float bias = max(0.002 * (1.0 - dot(normal, lightDir)), 0.0006);
       float texel = 1.0 / uShadowMapSize;
+      float bias = max(2.25 * texel * (1.0 - dot(normal, lightDir)), 0.75 * texel);
       float lit = 0.0;
       for (int x = -1; x <= 1; x++) {
         for (int y = -1; y <= 1; y++) {
@@ -216,8 +216,29 @@ function findNodeById(rootNode, targetId) {
     fov: Math.PI / 4,
   };
   const origin = [0, 0, 0];
-  const textureCache = new Map();
+  const DEFAULT_COLOR = [200, 200, 200];
+  const EMPTY = [];
+  const colorTextures = new Map();
+  const imageTextures = new Map();
+  const sourceTextures = new WeakMap();
+  const nodeTextures = new WeakMap();
   const customMeshes = new WeakMap();
+  const renderData = new WeakMap();
+  const boundTextures = [];
+  let activeTextureUnit = -1;
+  let currentMesh = null, currentDepthMesh = null, nextMeshId = 0;
+
+  function useTextureUnit(unit) {
+    if (activeTextureUnit === unit) return;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    activeTextureUnit = unit;
+  }
+  function bindTexture(texture, unit = 0) {
+    useTextureUnit(unit);
+    if (boundTextures[unit] === texture) return;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    boundTextures[unit] = texture;
+  }
 
   function createShader(type, source) {
     const shader = gl.createShader(type);
@@ -262,6 +283,8 @@ function findNodeById(rootNode, targetId) {
   }
 
   function createMeshBuffers(geometry, locations) {
+    // 새 메쉬 업로드도 버퍼 바인딩을 바꾸므로 드로 상태 캐시를 무효화한다.
+    currentMesh = currentDepthMesh = null;
     let indices = geometry.indices;
     let indexType = gl.UNSIGNED_SHORT;
     if (indices instanceof Uint8Array) {
@@ -287,6 +310,7 @@ function findNodeById(rootNode, targetId) {
       createAttributeBuffer(geometry.texCoords, locations.texCoord, 2),
     ].filter(Boolean);
     return {
+      sortId: nextMeshId++,
       attributes,
       positionBuffer: positionAttribute && positionAttribute.buffer, // 그림자 패스용
       indexBuffer,
@@ -298,7 +322,7 @@ function findNodeById(rootNode, targetId) {
   // 그림자 맵: 광원 시점 깊이를 담을 RGBA 텍스처 + 깊이 테스트용 렌더버퍼
   function createShadowFramebuffer(size) {
     const texture = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, texture);
+    bindTexture(texture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -315,7 +339,7 @@ function findNodeById(rootNode, targetId) {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthBuffer);
     const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.bindTexture(gl.TEXTURE_2D, null);
+    bindTexture(null);
     return complete ? { framebuffer, texture, size } : null;
   }
 
@@ -351,76 +375,134 @@ function findNodeById(rootNode, targetId) {
     return multiply(projection, view);
   }
 
-  function getOrCreateTexture(defaultColor = [200, 200, 200], imagePath) {
-    const key = `${defaultColor.join(',')}|${imagePath || ''}`;
-    if (textureCache.has(key)) return textureCache.get(key);
+  function colorKey(color) {
+    return (color[0] << 16) | (color[1] << 8) | color[2];
+  }
 
+  function createTexture(defaultColor) {
     const texture = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, texture);
+    bindTexture(texture);
     gl.texImage2D(
       gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
-      new Uint8Array([...defaultColor, 255])
+      new Uint8Array([defaultColor[0], defaultColor[1], defaultColor[2], 255])
     );
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
+    return texture;
+  }
+
+  function uploadTexture(texture, source) {
+    bindTexture(texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  }
+
+  function getOrCreateTexture(defaultColor = DEFAULT_COLOR, imagePath, version = 0) {
+    // Canvas는 객체 자체로 조회한다. 인코딩·디코딩과 대용량 문자열 키 생성을 생략한다.
+    if (imagePath && typeof imagePath === 'object') {
+      let entry = sourceTextures.get(imagePath);
+      if (!entry) {
+        entry = { texture: createTexture(defaultColor), version };
+        uploadTexture(entry.texture, imagePath);
+        sourceTextures.set(imagePath, entry);
+      } else if (entry.version !== version) {
+        uploadTexture(entry.texture, imagePath);
+        entry.version = version;
+      }
+      return entry.texture;
+    }
+    const rgb = colorKey(defaultColor);
     if (imagePath) {
+      // 경로/기존 data URL은 원문을 1차 키로 사용하고 로딩 중 기본색만 2차 키로 구분한다.
+      let variants = imageTextures.get(imagePath);
+      if (!variants) { variants = new Map(); imageTextures.set(imagePath, variants); }
+      if (variants.has(rgb)) return variants.get(rgb);
+      const texture = createTexture(defaultColor);
+      variants.set(rgb, texture);
       const image = new Image();
-      image.onload = () => {
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-      };
+      image.onload = () => uploadTexture(texture, image);
       image.onerror = () => {
         if (status) status.textContent += ` | 텍스처 로딩 실패: ${imagePath}`;
       };
       image.src = imagePath;
+      return texture;
     }
-
-    textureCache.set(key, texture);
-    return texture;
+    if (!colorTextures.has(rgb)) colorTextures.set(rgb, createTexture(defaultColor));
+    return colorTextures.get(rgb);
   }
 
-  function scaleMatrix(value) {
-    return typeof value === 'number' ? scaling(value) : scalingXYZ(...value);
+  function nodeTexture(node) {
+    const color = node.color ?? DEFAULT_COLOR, rgb = colorKey(color), source = node.texture;
+    const version = node.textureVersion ?? (source && typeof source === 'object' ? source.textureVersion ?? 0 : 0);
+    let entry = nodeTextures.get(node);
+    if (!entry) { entry = {}; nodeTextures.set(node, entry); }
+    if (entry.source !== source || entry.rgb !== rgb || entry.version !== version || !entry.texture) {
+      entry.texture = getOrCreateTexture(color, source, version);
+      entry.source = source; entry.rgb = rgb; entry.version = version;
+    }
+    return entry.texture;
   }
 
   const rootMatrix = identity();
   const IDENTITY_MAT3 = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  const localScratch = new Float32Array(16);
 
-  function computeJointWorldMatrix(parentMatrix, node) {
+  function computeJointWorldMatrix(parentMatrix, node, out) {
     const [x, y, z] = node.position ?? origin;
     const [rx, ry, rz] = node.rotation ?? origin;
     if (x === 0 && y === 0 && z === 0 && !rx && !ry && !rz && node.scale == null) return parentMatrix;
-    let matrix = translation(x, y, z);
-    if (ry) matrix = multiply(matrix, rotationY(ry));
-    if (rx) matrix = multiply(matrix, rotationX(rx));
-    if (rz) matrix = multiply(matrix, rotationZ(rz));
-    if (node.scale != null) matrix = multiply(matrix, scaleMatrix(node.scale));
-    return parentMatrix === rootMatrix ? matrix : multiply(parentMatrix, matrix);
+    const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry);
+    const cz = Math.cos(rz), sz = Math.sin(rz), scale = node.scale ?? 1;
+    const kx = typeof scale === 'number' ? scale : scale[0];
+    const ky = typeof scale === 'number' ? scale : scale[1];
+    const kz = typeof scale === 'number' ? scale : scale[2];
+    // T * Ry * Rx * Rz * S를 스크래치 버퍼에 직접 작성한다.
+    const m = localScratch;
+    m[0] = (cy * cz + sy * sx * sz) * kx; m[1] = cx * sz * kx;
+    m[2] = (-sy * cz + cy * sx * sz) * kx; m[3] = 0;
+    m[4] = (-cy * sz + sy * sx * cz) * ky; m[5] = cx * cz * ky;
+    m[6] = (sy * sz + cy * sx * cz) * ky; m[7] = 0;
+    m[8] = sy * cx * kz; m[9] = -sx * kz; m[10] = cy * cx * kz; m[11] = 0;
+    m[12] = x; m[13] = y; m[14] = z; m[15] = 1;
+    if (parentMatrix === rootMatrix) { out.set(m); return out; }
+    return multiplyInto(out, parentMatrix, m);
   }
 
-  function computeMeshMatrix(jointWorldMatrix, node) {
-    let matrix = jointWorldMatrix;
-    if (node.meshOffset) matrix = multiply(matrix, translation(...node.meshOffset));
-    if (node.meshScale != null) matrix = multiply(matrix, scaleMatrix(node.meshScale));
-    return matrix;
+  function computeMeshMatrix(m, node, out) {
+    if (!node.meshOffset && node.meshScale == null) return m;
+    const offset = node.meshOffset ?? origin, scale = node.meshScale ?? 1;
+    const sx = typeof scale === 'number' ? scale : scale[0];
+    const sy = typeof scale === 'number' ? scale : scale[1];
+    const sz = typeof scale === 'number' ? scale : scale[2];
+    for (let row = 0; row < 4; row++) {
+      out[row] = m[row] * sx;
+      out[4 + row] = m[4 + row] * sy;
+      out[8 + row] = m[8 + row] * sz;
+      out[12 + row] = m[12 + row] + m[row] * offset[0] + m[4 + row] * offset[1] + m[8 + row] * offset[2];
+    }
+    return out;
   }
 
-  function computeNormalMatrix(modelMatrix) {
-    const x = modelMatrix.subarray(0, 3);
-    const y = modelMatrix.subarray(4, 7);
-    const z = modelMatrix.subarray(8, 11);
-    const yz = cross(y, z);
-    const zx = cross(z, x);
-    const xy = cross(x, y);
-    const cofactors = [...yz, ...zx, ...xy];
+  function computeNormalMatrix(m, out) {
+    out[0] = m[5] * m[10] - m[6] * m[9];
+    out[1] = m[6] * m[8] - m[4] * m[10];
+    out[2] = m[4] * m[9] - m[5] * m[8];
+    out[3] = m[9] * m[2] - m[10] * m[1];
+    out[4] = m[10] * m[0] - m[8] * m[2];
+    out[5] = m[8] * m[1] - m[9] * m[0];
+    out[6] = m[1] * m[6] - m[2] * m[5];
+    out[7] = m[2] * m[4] - m[0] * m[6];
+    out[8] = m[0] * m[5] - m[1] * m[4];
     // 역전치 행렬과 같은 방향을 유지하며, 한 축을 0으로 줄인 평면도 처리합니다.
-    const sign = dot(x, yz) < 0 ? -1 : 1;
-    const max = Math.max(...cofactors.map(Math.abs)) || 1;
-    return new Float32Array(cofactors.map((value) => value * sign / max));
+    const sign = m[0] * out[0] + m[1] * out[1] + m[2] * out[2] < 0 ? -1 : 1;
+    let max = 0;
+    for (let i = 0; i < 9; i++) max = Math.max(max, Math.abs(out[i]));
+    const factor = sign / (max || 1);
+    for (let i = 0; i < 9; i++) out[i] *= factor;
+    return out;
   }
 
   function reportError(error) {
@@ -481,59 +563,93 @@ function findNodeById(rootNode, targetId) {
       return customMeshes.get(primitive);
     }
 
+    const mvpScratch = new Float32Array(16);
+    const depthMvpScratch = new Float32Array(16);
+    const normalScratch = new Float32Array(9);
+    const materialState = {};
+    const meshOrder = (a, b) => a.mesh.sortId - b.mesh.sortId;
+    const sceneMeshes = [], opaqueQueue = [], blendQueue = [], casterQueue = [];
+
     // 노드 재질: specular(정반사 세기, 기본 0 = 없음), shininess(광택, 기본 32)
     function bindAndDrawMesh(mesh, modelMatrix, viewProjectionMatrix, texture, isEmissive, specular = 0, shininess = 32, fog = true, opacity = 1) {
-      for (const { buffer, location, elementSize } of mesh.attributes) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-        gl.enableVertexAttribArray(location);
-        gl.vertexAttribPointer(location, elementSize, gl.FLOAT, false, 0, 0);
+      if (currentMesh !== mesh) {
+        for (const { buffer, location, elementSize } of mesh.attributes) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+          gl.enableVertexAttribArray(location);
+          gl.vertexAttribPointer(location, elementSize, gl.FLOAT, false, 0, 0);
+        }
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
+        currentMesh = mesh;
       }
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
 
       gl.uniformMatrix4fv(locations.modelMatrix, false, modelMatrix);
       const worldSpaceMesh = modelMatrix === rootMatrix;
-      gl.uniformMatrix4fv(locations.mvpMatrix, false, worldSpaceMesh ? viewProjectionMatrix : multiply(viewProjectionMatrix, modelMatrix));
-      gl.uniformMatrix3fv(locations.normalMatrix, false, worldSpaceMesh ? IDENTITY_MAT3 : computeNormalMatrix(modelMatrix));
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.uniform1i(locations.isEmissive, isEmissive ? 1 : 0);
-      gl.uniform1f(locations.specularStrength, specular);
-      gl.uniform1f(locations.shininess, shininess);
-      gl.uniform1i(locations.fogEnabled, fog ? 1 : 0);
-      gl.uniform1f(locations.opacity, opacity);
+      gl.uniformMatrix4fv(locations.mvpMatrix, false,
+        worldSpaceMesh ? viewProjectionMatrix : multiplyInto(mvpScratch, viewProjectionMatrix, modelMatrix));
+      gl.uniformMatrix3fv(locations.normalMatrix, false,
+        worldSpaceMesh ? IDENTITY_MAT3 : computeNormalMatrix(modelMatrix, normalScratch));
+      bindTexture(texture);
+      const emissive = Boolean(isEmissive);
+      if (materialState.emissive !== emissive) {
+        gl.uniform1i(locations.isEmissive, emissive ? 1 : 0); materialState.emissive = emissive;
+      }
+      if (materialState.specular !== specular) {
+        gl.uniform1f(locations.specularStrength, specular); materialState.specular = specular;
+      }
+      if (materialState.shininess !== shininess) {
+        gl.uniform1f(locations.shininess, shininess); materialState.shininess = shininess;
+      }
+      if (materialState.fog !== fog) {
+        gl.uniform1i(locations.fogEnabled, fog ? 1 : 0); materialState.fog = fog;
+      }
+      if (materialState.opacity !== opacity) {
+        gl.uniform1f(locations.opacity, opacity); materialState.opacity = opacity;
+      }
       gl.drawElements(gl.TRIANGLES, mesh.indexCount, mesh.indexType, 0);
     }
 
     // 그림자 패스용: 위치 버퍼만 연결하고 광원 시점 MVP로 깊이만 그림
     function drawMeshDepth(mesh, modelMatrix, lightViewProjection) {
       if (!mesh.positionBuffer) return;
-      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.positionBuffer);
-      gl.enableVertexAttribArray(shadowLocations.position);
-      gl.vertexAttribPointer(shadowLocations.position, 3, gl.FLOAT, false, 0, 0);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
+      if (currentDepthMesh !== mesh) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.positionBuffer);
+        gl.enableVertexAttribArray(shadowLocations.position);
+        gl.vertexAttribPointer(shadowLocations.position, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
+        currentDepthMesh = mesh;
+      }
       gl.uniformMatrix4fv(shadowLocations.lightMvpMatrix, false,
-        modelMatrix === rootMatrix ? lightViewProjection : multiply(lightViewProjection, modelMatrix));
+        modelMatrix === rootMatrix ? lightViewProjection : multiplyInto(depthMvpScratch, lightViewProjection, modelMatrix));
       gl.drawElements(gl.TRIANGLES, mesh.indexCount, mesh.indexType, 0);
     }
 
     // 프레임마다 모델 행렬을 한 번 구해 화면과 그림자 패스에서 공유합니다.
-    function collectMeshes(node, parentMatrix, sceneMeshes) {
+    function collectMeshes(node, parentMatrix) {
       if (!node || node.visible === false) return;
-
-      const jointWorldMatrix = computeJointWorldMatrix(parentMatrix, node);
+      let data = renderData.get(node);
+      if (!data) {
+        data = { current: node, joint: new Float32Array(16), model: new Float32Array(16), mesh: null, meshMatrix: null };
+        renderData.set(node, data);
+      }
+      const jointWorldMatrix = computeJointWorldMatrix(parentMatrix, node, data.joint);
 
       if (node.primitive) {
         const mesh = resolveMesh(node.primitive);
-        if (mesh) sceneMeshes.push({ mesh, meshMatrix: computeMeshMatrix(jointWorldMatrix, node), current: node });
+        if (mesh) {
+          data.mesh = mesh;
+          data.meshMatrix = computeMeshMatrix(jointWorldMatrix, node, data.model);
+          sceneMeshes.push(data);
+        }
       }
 
-      for (const child of node.children ?? []) {
-        collectMeshes(child, jointWorldMatrix, sceneMeshes);
+      for (const child of node.children ?? EMPTY) {
+        collectMeshes(child, jointWorldMatrix);
       }
     }
 
     // blend가 있는 노드(반투명·빛 번짐)는 바로 그리지 않고 모아 두었다가, 불투명 물체를 다 그린 뒤에 그림
     function drawNode(mesh, meshMatrix, current, viewProjectionMatrix) {
-      const texture = getOrCreateTexture(current.color, current.texture);
+      const texture = nodeTexture(current);
       bindAndDrawMesh(mesh, meshMatrix, viewProjectionMatrix, texture, current.emissive,
         current.specular ?? 0, current.shininess ?? 32, current.fog !== false, // fog: false면 안개 제외 (태양 등)
         current.opacity ?? 1);
@@ -545,9 +661,13 @@ function findNodeById(rootNode, targetId) {
       if (blendQueue.length === 0) return;
       gl.enable(gl.BLEND);
       gl.depthMask(false);
+      let lastBlend = null;
       for (const { mesh, meshMatrix, current } of blendQueue) {
-        if (current.blend === 'add') gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-        else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        const blend = current.blend === 'add' ? 'add' : 'alpha';
+        if (blend !== lastBlend) {
+          gl.blendFunc(gl.SRC_ALPHA, blend === 'add' ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+          lastBlend = blend;
+        }
         drawNode(mesh, meshMatrix, current, viewProjectionMatrix);
       }
       gl.depthMask(true);
@@ -562,6 +682,7 @@ function findNodeById(rootNode, targetId) {
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
       gl.useProgram(shadowProgram);
+      currentDepthMesh = null;
       // 메인 프로그램에서 켜 둔 법선·UV 속성은 그림자 패스에서 쓰지 않으므로 끔
       for (const location of [locations.normal, locations.texCoord]) {
         if (location >= 0 && location !== shadowLocations.position) gl.disableVertexAttribArray(location);
@@ -572,35 +693,60 @@ function findNodeById(rootNode, targetId) {
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.useProgram(program);
+      // 두 프로그램이 정점 속성 상태를 공유하므로 화면 패스 첫 메쉬는 다시 연결한다.
+      currentMesh = null;
     }
 
-    let shadowLightInputs = [];
-    let shadowCasters = [];
+    const shadowLightInputs = new Float64Array(7);
+    shadowLightInputs.fill(NaN);
+    const shadowCasters = [];
+    let shadowCasterCount = 0;
     let shadowViewProjection = null;
     function updateShadowMap(light, sceneMeshes) {
       if (!shadowTarget || !light.shadow?.enabled) return null;
 
-      const lightInputs = [...light.mainLightPos, ...(light.shadow.center ?? origin), light.shadow.halfSize ?? 50];
-      const lightChanged = lightInputs.some((value, i) => value !== shadowLightInputs[i]);
-      const casters = sceneMeshes.filter(({ mesh, current }) =>
-        mesh.positionBuffer && !current.emissive && !current.blend && current.castShadow !== false);
-      const castersChanged = casters.length !== shadowCasters.length || casters.some(({ mesh, meshMatrix }, i) => {
-        const previous = shadowCasters[i];
-        return mesh !== previous.mesh || (meshMatrix !== previous.meshMatrix &&
-          meshMatrix.some((value, j) => value !== previous.meshMatrix[j]));
-      });
+      const center = light.shadow.center ?? origin, half = light.shadow.halfSize ?? 50;
+      let lightChanged = !shadowViewProjection || half !== shadowLightInputs[6];
+      for (let i = 0; i < 3; i++) {
+        if (light.mainLightPos[i] !== shadowLightInputs[i] || center[i] !== shadowLightInputs[i + 3]) lightChanged = true;
+      }
+      casterQueue.length = 0;
+      for (const entry of sceneMeshes) {
+        const { mesh, current } = entry;
+        if (mesh.positionBuffer && !current.emissive && !current.blend && current.castShadow !== false) casterQueue.push(entry);
+      }
+      casterQueue.sort(meshOrder);
+      let castersChanged = casterQueue.length !== shadowCasterCount;
+      for (let i = 0; !castersChanged && i < casterQueue.length; i++) {
+        const entry = casterQueue[i], previous = shadowCasters[i];
+        if (entry.mesh !== previous.mesh) { castersChanged = true; break; }
+        for (let j = 0; j < 16; j++) {
+          if (entry.meshMatrix[j] !== previous.matrix[j]) { castersChanged = true; break; }
+        }
+      }
       if (lightChanged) shadowViewProjection = computeLightViewProjection(light);
       if (lightChanged || castersChanged) {
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, null); // 기록 중인 텍스처를 읽지 않도록 잠시 해제
-        gl.activeTexture(gl.TEXTURE0);
-        renderShadowMap(shadowViewProjection, casters);
-        shadowLightInputs = lightInputs;
-        shadowCasters = casters;
+        bindTexture(null, 1); // 기록 중인 그림자 텍스처를 동시에 읽지 않도록 해제한다.
+        useTextureUnit(0);
+        renderShadowMap(shadowViewProjection, casterQueue);
+        for (let i = 0; i < 3; i++) {
+          shadowLightInputs[i] = light.mainLightPos[i]; shadowLightInputs[i + 3] = center[i];
+        }
+        shadowLightInputs[6] = half;
+        // 렌더 데이터 행렬은 다음 프레임에 재사용되므로 그림자 비교용 값은 별도로 보관한다.
+        shadowCasterCount = casterQueue.length;
+        for (let i = 0; i < shadowCasterCount; i++) {
+          const entry = casterQueue[i];
+          const previous = shadowCasters[i] ?? (shadowCasters[i] = { mesh: null, matrix: new Float32Array(16) });
+          previous.mesh = entry.mesh;
+          previous.matrix.set(entry.meshMatrix);
+        }
       }
       return shadowViewProjection;
     }
 
+    const pointPositions = new Float32Array(MAX_POINT_LIGHTS * 3);
+    const pointColors = new Float32Array(MAX_POINT_LIGHTS * 3);
     function applyLighting(light, lightViewProjection) {
       gl.uniform3fv(locations.lightPosition, light.mainLightPos);
       gl.uniform3fv(locations.lightColor, light.mainLightColor);
@@ -610,30 +756,29 @@ function findNodeById(rootNode, targetId) {
       gl.uniformMatrix4fv(locations.lightViewProjection, false, lightViewProjection ?? rootMatrix);
       gl.uniform1f(locations.shadowMapSize, SHADOW_MAP_SIZE);
 
-      const pointLights = (light.pointLights ?? []).slice(0, MAX_POINT_LIGHTS);
-      const positions = new Float32Array(MAX_POINT_LIGHTS * 3);
-      const colors = new Float32Array(MAX_POINT_LIGHTS * 3);
-      pointLights.forEach((pointLight, i) => {
-        positions.set(pointLight.position, i * 3);
-        colors.set(pointLight.color, i * 3);
-      });
-      gl.uniform1i(locations.pointLightCount, pointLights.length);
-      gl.uniform3fv(locations.pointLightPositions, positions);
-      gl.uniform3fv(locations.pointLightColors, colors);
+      const pointLights = light.pointLights ?? EMPTY, count = Math.min(pointLights.length, MAX_POINT_LIGHTS);
+      for (let i = 0; i < count; i++) {
+        pointPositions.set(pointLights[i].position, i * 3);
+        pointColors.set(pointLights[i].color, i * 3);
+      }
+      gl.uniform1i(locations.pointLightCount, count);
+      gl.uniform3fv(locations.pointLightPositions, pointPositions);
+      gl.uniform3fv(locations.pointLightColors, pointColors);
       gl.uniform1f(locations.pointLightRange, light.pointLightRange ?? 50);
 
       // 안개: ACTIVE_LIGHTING.fog = { color: [r,g,b], density } (없으면 안개 없음)
       const fog = light.fog;
-      gl.uniform3fv(locations.fogColor, fog ? fog.color : [0, 0, 0]);
+      gl.uniform3fv(locations.fogColor, fog ? fog.color : origin);
       gl.uniform1f(locations.fogDensity, fog ? fog.density : 0);
     }
 
     gl.enable(gl.DEPTH_TEST);
     gl.uniform1i(locations.shadowMap, 1);
-    gl.activeTexture(gl.TEXTURE0);
+    useTextureUnit(0);
     gl.uniform1i(locations.texture, 0);
 
     let lastTime;
+    const viewProjection = new Float32Array(16);
     function drawScene(timeSec) {
       const dt = timeSec - (lastTime ?? timeSec);
       lastTime = timeSec;
@@ -643,9 +788,9 @@ function findNodeById(rootNode, targetId) {
       window.STADIUM_PARTS?.updateFrame?.(timeSec, dt);
 
       const light = window.ACTIVE_LIGHTING ?? defaultLighting;
-      const sceneMeshes = [];
-      for (const modelRoot of window.SCENE_MODELS ?? []) {
-        collectMeshes(modelRoot, rootMatrix, sceneMeshes);
+      sceneMeshes.length = opaqueQueue.length = blendQueue.length = 0;
+      for (const modelRoot of window.SCENE_MODELS ?? EMPTY) {
+        collectMeshes(modelRoot, rootMatrix);
       }
 
       // 1패스: 광원이나 그림자를 만드는 메시가 바뀌었을 때 깊이 맵 갱신
@@ -655,9 +800,8 @@ function findNodeById(rootNode, targetId) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(...light.skyColor);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, lightViewProjection ? shadowTarget.texture : null);
-      gl.activeTexture(gl.TEXTURE0);
+      bindTexture(lightViewProjection ? shadowTarget.texture : null, 1);
+      useTextureUnit(0);
       applyLighting(light, lightViewProjection);
 
       const cam = window.ACTIVE_CAMERA ?? defaultCamera;
@@ -666,13 +810,15 @@ function findNodeById(rootNode, targetId) {
         cam.fov ?? defaultCamera.fov, canvas.width / canvas.height, cam.near ?? 0.1, cam.far ?? 200
       );
       const view = lookAt(cam.eye, cam.target, cam.up ?? defaultCamera.up);
-      const viewProjection = multiply(projection, view);
+      multiplyInto(viewProjection, projection, view);
       gl.uniform3fv(locations.cameraPosition, cam.eye); // 정반사광 계산용 시선 방향
-      const blendQueue = [];
       for (const part of sceneMeshes) {
-        const { mesh, meshMatrix, current } = part;
-        if (current.blend) blendQueue.push(part);
-        else drawNode(mesh, meshMatrix, current, viewProjection);
+        if (part.current.blend) blendQueue.push(part);
+        else opaqueQueue.push(part);
+      }
+      opaqueQueue.sort(meshOrder);
+      for (const { mesh, meshMatrix, current } of opaqueQueue) {
+        drawNode(mesh, meshMatrix, current, viewProjection);
       }
       renderBlendQueue(blendQueue, viewProjection);                         // 2단계: 반투명
     }

@@ -176,8 +176,8 @@
     img.onload = () => {
       try {
         const dayCanvas = composeDayCanvas(img);
-        day.texture = dayCanvas.toDataURL();
-        night.texture = makeNightCanvas(dayCanvas).toDataURL();
+        day.texture = dayCanvas;
+        night.texture = makeNightCanvas(dayCanvas);
         day.visible = true;
       } catch (error) {
         // index.html을 파일로 바로 열면(file://) 보안 때문에 캔버스 픽셀을 읽을 수 없음 → 로컬 서버로 열어야 함
