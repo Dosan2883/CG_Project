@@ -93,4 +93,5 @@
   window.FIELDERS = { root, fielders: D.fielders, catcher: C.node, mitt: C.mitt, umpire, baseUmpires,
     makePerson, wearTeam, setTeam, setTeamColor, callStrike, resetPose,
     catchAt: C.catchAt, resetMitt, receiveBall, chaseBall: D.chaseBall, resetFielders: D.resetFielders };
+  setTeam(window.PITCHER_BATTER?.defaultFieldingTeam ?? { color: [79, 149, 216], cap: [33, 96, 155] });
 })();

@@ -4,6 +4,7 @@
 (function () {
   const pb = window.PITCHER_BATTER;
   const { pitcher, batter } = pb.outfitParts;
+  const DEFAULT_FIELDING_TEAM = { color: [79, 149, 216], cap: [33, 96, 155] };
   const imageCache = new Map();
   const tintCache = new Map();
   const activeTeams = new WeakMap();
@@ -78,6 +79,14 @@
   }
 
   function applyBaseTextures() {
+    for (const part of [...pitcher.jersey, ...pitcher.pants, ...pitcher.skin]) {
+      part.specular = 0;
+      part.shininess = 10;
+    }
+    for (const part of pitcher.cap) {
+      part.specular = 0.08;
+      part.shininess = 10;
+    }
     assignTexture(pitcher.pants, 'pitcher_pants');
     assignTexture(pitcher.glove, 'pitcher_glove');
     assignTexture(batter.pants, 'batter_pants');
@@ -86,7 +95,8 @@
     assignTexture([pb.ball], 'baseball');
   }
 
-  Object.assign(pb, { tintTexture: tint, applyBaseTextures, applyPitcherUniform, applyBatterUniform, applyTeamUniforms });
+  Object.assign(pb, { defaultFieldingTeam: DEFAULT_FIELDING_TEAM, tintTexture: tint,
+    applyBaseTextures, applyPitcherUniform, applyBatterUniform, applyTeamUniforms });
   applyBaseTextures();
-  applyTeamUniforms();
+  applyTeamUniforms(undefined, DEFAULT_FIELDING_TEAM);
 })();

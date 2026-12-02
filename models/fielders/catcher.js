@@ -8,11 +8,12 @@
   const nowSec = () => performance.now() / 1000;
   const REST = [0, 0.85, 0.55];
   const LEATHER = [125, 78, 43];
-  const PAD = [38, 52, 77];
-  const SHELL = { specular: 0.85, shininess: 56 };
+  const CHEST_COLOR = P.tone([40, 100, 220], 0.88);
+  const LEG_COLOR = P.tone([35, 60, 115], 0.92);
+  const SHELL = P.MATERIALS.helmet;
   const METAL = { specular: 0.70, shininess: 48, castShadow: false };
-  const FABRIC = { specular: 0.16, shininess: 14 };
-  const LEG = { specular: 0.65, shininess: 42 };
+  const FABRIC = P.MATERIALS.chest;
+  const LEG = P.MATERIALS.legguard;
   const NO_SHADOW = { castShadow: false };
   const vecAdd = (a, b) => a.map((v, i) => v + b[i]);
   const vecSub = (a, b) => a.map((v, i) => v - b[i]);
@@ -99,23 +100,43 @@
   }
 
   function chestMesh() {
-    const m = meshBuilder();
+    const m = meshBuilder(), columns = 16, rows = [];
+    const profile = [[-0.245, 0.14], [-0.145, 0.207], [0.125, 0.225], [0.245, 0.14]];
+    const bend = (x) => 0.045 * Math.pow(x / 0.225, 2);
+    for (let band = 0; band < profile.length - 1; band++) {
+      const [y0, w0] = profile[band], [y1, w1] = profile[band + 1];
+      for (let i = 0; i < 4; i++) rows.push([y0 + (y1 - y0) * i / 4, w0 + (w1 - w0) * i / 4]);
+    }
+    rows.push(profile.at(-1));
+    // 좌우 가장자리가 몸을 감싸도록 굽힌 판. 분할된 표면과 해석 법선을 함께 사용한다.
+    for (const [z, sign] of [[0.035, 1], [-0.02, -1]]) {
+      const start = m.positions.length / 3;
+      rows.forEach(([y, width], row) => {
+        for (let col = 0; col <= columns; col++) {
+          const x = -width + 2 * width * col / columns;
+          const normal = vecScale(unit([0.09 * x / (0.225 * 0.225), 0, 1]), sign);
+          m.vertex([x, y, z - bend(x)], normal, [x / 0.45 + 0.5, y / 0.49 + 0.5]);
+          if (row && col < columns) {
+            const b = start + row * (columns + 1) + col, a = b - columns - 1;
+            if (sign > 0) m.indices.push(a, a + 1, b, a + 1, b + 1, b);
+            else m.indices.push(a, b, a + 1, a + 1, b, b + 1);
+          }
+        }
+      });
+    }
     const edge = [[-0.14, 0.245], [0.14, 0.245], [0.225, 0.125], [0.207, -0.145],
       [0.14, -0.245], [-0.14, -0.245], [-0.207, -0.145], [-0.225, 0.125]];
-    for (const [z, sign] of [[0.035, 1], [-0.02, -1]]) {
-      const center = m.vertex([0, 0, z], [0, 0, sign], [0.5, 0.5]);
-      edge.forEach(([x, y]) => m.vertex([x, y, z], [0, 0, sign], [x / 0.45 + 0.5, y / 0.49 + 0.5]));
-      for (let i = 0; i < edge.length; i++) {
-        const a = center + 1 + i, b = center + 1 + (i + 1) % edge.length;
-        if (sign > 0) m.indices.push(center, b, a); else m.indices.push(center, a, b);
-      }
-    }
     edge.forEach(([x, y], i) => {
       const [nx, ny] = edge[(i + 1) % edge.length], n = unit([y - ny, nx - x, 0]);
-      const start = m.positions.length / 3;
-      [[x, y, -0.02], [nx, ny, -0.02], [nx, ny, 0.035], [x, y, 0.035]]
-        .forEach((p, j) => m.vertex(p, n, [[0, 0], [1, 0], [1, 1], [0, 1]][j]));
-      m.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+      for (let step = 0; step < 8; step++) {
+        const a = [x + (nx - x) * step / 8, y + (ny - y) * step / 8];
+        const b = [x + (nx - x) * (step + 1) / 8, y + (ny - y) * (step + 1) / 8];
+        const start = m.positions.length / 3;
+        [[...a, -0.02 - bend(a[0])], [...b, -0.02 - bend(b[0])],
+          [...b, 0.035 - bend(b[0])], [...a, 0.035 - bend(a[0])]]
+          .forEach((p, j) => m.vertex(p, n, [[0, 0], [1, 0], [1, 1], [0, 1]][j]));
+        m.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+      }
     });
     return m.finish();
   }
@@ -157,10 +178,39 @@
     return m.finish();
   }
 
+  function mittCupMesh() {
+    const m = meshBuilder(), rings = 12, slices = 48, rx = 0.119, ry = 0.13, depth = 0.029;
+    const center = m.vertex([0, 0, 0.012], [0, 0, 1], [0.5, 0.5]);
+    for (let ring = 1; ring <= rings; ring++) {
+      const radius = ring / rings, start = m.positions.length / 3;
+      for (let i = 0; i <= slices; i++) {
+        const a = i / slices * Math.PI * 2, x = rx * radius * Math.cos(a), y = ry * radius * Math.sin(a);
+        const n = unit([-2 * depth * x / (rx * rx), -2 * depth * y / (ry * ry), 1]);
+        m.vertex([x, y, 0.012 + depth * radius * radius], n, [x / (2 * rx) + 0.5, y / (2 * ry) + 0.5]);
+        if (i < slices) {
+          if (ring === 1) m.indices.push(center, start + i, start + i + 1);
+          else {
+            const inner = start + i - slices - 1, outer = start + i;
+            m.indices.push(inner, outer, outer + 1, inner, outer + 1, inner + 1);
+          }
+        }
+      }
+    }
+    return m.finish();
+  }
+
   // 메쉬는 한 번 생성하고, 장비를 움직일 때에는 관절 행렬만 갱신한다.
   const HELMET_MESH = helmetMesh(), CAGE_MESH = cageMesh(), CHEST_MESH = chestMesh();
-  const SHIN_MESH = shinMesh(), MITT_RIM_MESH = mittRimMesh();
-  const person = P.makeHumanoid('catcher', [0, 0, 1.15], { logo: true, cap: false, detail: 'high' });
+  const { sphere, box } = window.getPrimitives();
+  const shin = shinMesh();
+  const SHIN_MESH = { L: P.cropUV(shin, [0.09, 0.04, 0.41, 0.72]), R: P.cropUV(shin, [0.59, 0.04, 0.91, 0.72]) };
+  const LEG_PATCH = Object.fromEntries(['L', 'R'].map((side) => {
+    const offset = side === 'L' ? 0 : 0.5, region = [0.20 + offset, 0.30, 0.30 + offset, 0.47];
+    return [side, { sphere: P.cropUV(sphere, region), box: P.cropUV(box, region) }];
+  }));
+  const SHOULDER_MESH = P.cropUV(sphere, [0.37, 0.35, 0.63, 0.62]);
+  const MITT_RIM_MESH = mittRimMesh(), MITT_CUP_MESH = mittCupMesh();
+  const person = P.makeHumanoid('catcher', [0, 0, 1.15], { logo: false, cap: false, detail: 'high' });
   const j = person.joints;
   const gear = person.outfit.gear;
   const equipment = [];
@@ -171,65 +221,64 @@
     return item;
   }
 
-  const helmet = equip(j.head, 'helmet_shell', HELMET_MESH, [0, 0.035, 0], [0.158, 0.155, 0.158], [35, 60, 115], SHELL);
+  const helmetMaterial = { ...SHELL, texture: 'textures/batter_helmet.png', tintPath: 'textures/batter_helmet.png',
+    tintChannel: 'cap', tintFactor: 1 };
+  const helmet = equip(j.head, 'helmet_shell', HELMET_MESH, [0, 0.035, 0], [0.158, 0.155, 0.158], [35, 60, 115], helmetMaterial);
   person.cap = helmet;
-  person.outfit.cap.push(helmet);
   for (const sign of [-1, 1]) {
-    const ear = equip(j.head, `helmet_ear_${sign}`, 'sphere', [sign * 0.145, -0.039, -0.002], [0.026, 0.082, 0.09], [35, 60, 115], SHELL);
-    person.outfit.cap.push(ear);
+    equip(j.head, `helmet_ear_${sign}`, 'sphere', [sign * 0.145, -0.039, -0.002], [0.026, 0.082, 0.09], [35, 60, 115], helmetMaterial);
   }
-  P.addEmblem(person, j.head, 'catcher_helmet_emblem', [0, 0.095, 0.15], 0.06);
+  P.addEmblem(person, j.head, 'catcher_helmet_emblem', [0, 0.132, 0.146], 0.052);
   const mask = equip(j.head, 'mask_cage', CAGE_MESH, [0, 0, 0], 1, [35, 38, 44], METAL);
-  const throat = equip(j.head, 'throat_guard', 'box', [0, -0.226, 0.157], [0.11, 0.08, 0.018], [40, 45, 54],
-    { specular: 0.35, shininess: 24, castShadow: false, rotation: [-0.12, 0, 0] });
-  const chest = equip(j.torso, 'chest_guard', CHEST_MESH, [0, 0.255, 0.145], 1, [255, 255, 255],
-    { ...FABRIC, texture: 'textures/catcher_chest.png', tintPath: 'textures/catcher_chest.png' });
-  for (let i = 0; i < 4; i++) {
-    equip(j.torso, `chest_rib_${i}`, 'sphere', [0, 0.10 + i * 0.098, 0.182], [i === 3 ? 0.185 : 0.2, 0.018, 0.018], PAD,
-      { ...FABRIC, castShadow: false, teamTint: true });
-  }
+  const throat = equip(j.head, 'throat_guard', 'box', [0, -0.195, 0.165], [0.11, 0.068, 0.018], [40, 45, 54],
+    { specular: 0.35, shininess: 24, castShadow: false, rotation: [-0.25, 0, 0] });
+  const chestMaterial = { ...FABRIC, texture: 'textures/catcher_chest.png', tintPath: 'textures/catcher_chest.png', tintFactor: 0.88 };
+  const chest = equip(j.torso, 'chest_guard', CHEST_MESH, [0, 0.255, 0.145], 1, CHEST_COLOR, chestMaterial);
   for (const side of ['L', 'R']) {
-    equip(j[`shoulder${side}`], `shoulder_guard_${side}`, 'sphere', [0, -0.025, 0.012], [0.103, 0.058, 0.098], PAD,
-      { ...FABRIC, teamTint: true });
+    equip(j[`shoulder${side}`], `shoulder_guard_${side}`, SHOULDER_MESH, [0, -0.025, 0.012], [0.103, 0.058, 0.098], CHEST_COLOR,
+      chestMaterial);
   }
   for (const sign of [-1, 1]) {
     equip(j.torso, `back_strap_${sign}`, 'box', [0, 0.26, -0.145], [0.026, 0.49, 0.014], [39, 40, 43],
       { ...NO_SHADOW, rotation: [0, 0, sign * 28 * DEG] });
   }
   equip(j.torso, 'back_buckle', 'box', [0, 0.26, -0.16], [0.063, 0.052, 0.024], [93, 98, 107], NO_SHADOW);
-  P.addEmblem(person, j.torso, 'catcher_guard', [0, 0.337, 0.205], 0.085);
+  P.addEmblem(person, j.torso, 'catcher_guard', [0, 0.335, 0.195], 0.085);
 
   const legguards = [];
+  const legMaterial = { ...LEG, texture: 'textures/catcher_legguard.png', tintPath: 'textures/catcher_legguard.png',
+    tintChannel: 'cap', tintFactor: 0.92 };
   for (const side of ['L', 'R']) {
     const knee = j[`knee${side}`], shoe = j[`shoe${side}`];
-    const upper = equip(knee, `kneecap_upper_${side}`, 'sphere', [0, 0.006, 0.037], [0.108, 0.1, 0.071], PAD,
-      { ...LEG, teamTint: true, tintChannel: 'cap' });
-    const lower = equip(knee, `kneecap_lower_${side}`, 'sphere', [0, -0.084, 0.05], [0.094, 0.071, 0.052], PAD,
-      { ...LEG, teamTint: true, tintChannel: 'cap' });
-    const shin = equip(knee, `shin_guard_${side}`, SHIN_MESH, [0, -0.23, 0.01], [0.102, 0.29, 0.087], [255, 255, 255],
-      { ...LEG, texture: 'textures/catcher_legguard.png', tintPath: 'textures/catcher_legguard.png', tintChannel: 'cap' });
+    const upper = equip(knee, `kneecap_upper_${side}`, LEG_PATCH[side].sphere, [0, 0.006, 0.037], [0.108, 0.1, 0.071], LEG_COLOR,
+      legMaterial);
+    const lower = equip(knee, `kneecap_lower_${side}`, LEG_PATCH[side].sphere, [0, -0.084, 0.05], [0.094, 0.071, 0.052], LEG_COLOR,
+      legMaterial);
+    const shin = equip(knee, `shin_guard_${side}`, SHIN_MESH[side], [0, -0.23, 0.01], [0.102, 0.29, 0.087], LEG_COLOR,
+      legMaterial);
     for (const sign of [-1, 1]) {
-      equip(knee, `shin_wing_${side}_${sign}`, 'box', [sign * 0.096, -0.23, 0.001], [0.025, 0.265, 0.055], PAD,
-        { ...LEG, rotation: [0, sign * 0.2, 0], teamTint: true, tintChannel: 'cap' });
+      equip(knee, `shin_wing_${side}_${sign}`, LEG_PATCH[side].box, [sign * 0.096, -0.23, 0.001], [0.025, 0.265, 0.055], LEG_COLOR,
+        { ...legMaterial, rotation: [0, sign * 0.2, 0] });
     }
     for (let i = 0; i < 3; i++) {
-      equip(knee, `calf_strap_${side}_${i}`, 'box', [0, -0.115 - i * 0.095, -0.071], [0.174, 0.027, 0.022], [36, 38, 42], NO_SHADOW);
+      equip(knee, `calf_strap_${side}_${i}`, 'box', [0, -0.115 - i * 0.095, -0.071], [0.174, 0.027, 0.022], [34, 38, 45], NO_SHADOW);
     }
-    const foot = equip(shoe, `foot_plate_${side}`, 'sphere', [0, 0.046, 0.074], [0.08, 0.023, 0.13], PAD,
-      { ...LEG, castShadow: false, teamTint: true, tintChannel: 'cap' });
+    const foot = equip(shoe, `foot_plate_${side}`, LEG_PATCH[side].sphere, [0, 0.046, 0.074], [0.08, 0.023, 0.13], LEG_COLOR,
+      { ...legMaterial, castShadow: false });
     legguards.push({ side, upper, lower, shin, foot });
   }
 
   // 포켓 중심을 손목에서 +z 4cm에 고정. 손목 방향과 팔 IK를 각각 푼다.
   const mitt = add(j.handL, 'catcher_mitt', { position: [0, 0, 0], rotation: [0, 0, 0], children: [] });
-  const mittMaterial = { specular: 0.20, shininess: 16, texture: 'textures/catcher_mitt.png' };
-  part(mitt, 'catcher_mitt_rim', MITT_RIM_MESH, [0, 0, 0], 1, [255, 255, 255], mittMaterial);
-  part(mitt, 'catcher_mitt_cup', 'sphere', [0, 0, 0.009], [0.119, 0.13, 0.028], [64, 37, 23], { specular: 0.20, shininess: 16 });
+  const mittMaterial = { ...P.MATERIALS.mitt, texture: 'textures/pitcher_glove.png' };
+  part(mitt, 'catcher_mitt_rim', MITT_RIM_MESH, [0, 0, 0], 1, LEATHER, mittMaterial);
+  part(mitt, 'catcher_mitt_cup', MITT_CUP_MESH, [0, 0, 0.009], 1, [255, 255, 255],
+    { ...P.MATERIALS.mitt, texture: 'textures/catcher_mitt.png' });
   part(mitt, 'catcher_mitt_back', 'sphere', [0, 0, -0.018], [0.14, 0.15, 0.037], LEATHER, mittMaterial);
-  part(mitt, 'catcher_mitt_backstrap', 'box', [0, -0.07, -0.06], [0.15, 0.042, 0.017], [84, 47, 26], { ...NO_SHADOW, ...mittMaterial });
+  part(mitt, 'catcher_mitt_backstrap', 'box', [0, -0.07, -0.06], [0.15, 0.042, 0.017], LEATHER, { ...NO_SHADOW, ...mittMaterial });
   for (let i = 0; i < 3; i++) {
     part(mitt, `catcher_mitt_web_${i}`, 'box', [0.052 + i * 0.022, 0.093 - i * 0.01, 0.047], [0.014, 0.072, 0.009], LEATHER,
-      { ...NO_SHADOW, rotation: [0, 0, -0.7] });
+      { ...NO_SHADOW, ...mittMaterial, rotation: [0, 0, -0.7] });
   }
   const pocket = add(mitt, 'catcher_mitt_pocket', { position: [0, 0, 0.04], children: [] });
   mitt.pocket = pocket;

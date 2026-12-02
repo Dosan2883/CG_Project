@@ -7,6 +7,13 @@
   const smoothstep = (t) => { const n = clamp(t); return n * n * (3 - 2 * n); };
   const { box, cylinder, sphere, plane } = window.getPrimitives();
   const skin = [218, 164, 119], pants = [229, 224, 211], boots = [34, 40, 47];
+  const MATERIALS = {
+    cloth: { specular: 0, shininess: 10 }, skin: { specular: 0, shininess: 10 },
+    cap: { specular: .08, shininess: 10 }, glove: { specular: .18, shininess: 14 },
+    helmet: { specular: .85, shininess: 56 }, chest: { specular: .14, shininess: 14 },
+    legguard: { specular: .55, shininess: 38 }, mitt: { specular: .20, shininess: 16 },
+  };
+  const tone = (rgb, factor = 1) => rgb.map((value) => Math.round(clamp(value * factor, 0, 255)));
   const sub = (a, b) => a.map((v, i) => v - b[i]);
   const times = (a, k) => a.map((v) => v * k);
   const plus = (a, b) => a.map((v, i) => v + b[i]);
@@ -94,6 +101,10 @@
   function atlasUV(uv, column, row) {
     return Array.from(uv, (v, i) => v * 0.484375 + (i % 2 === 0 ? column : row) * 0.5 + 0.0078125);
   }
+  function cropUV(mesh, [left, bottom, right, top]) {
+    return { ...mesh, texCoords: new Float32Array(Array.from(mesh.texCoords, (value, i) =>
+      i % 2 === 0 ? left + value * (right - left) : bottom + value * (top - bottom))) };
+  }
   // 한 번 생성한 메쉬를 모든 선수에서 공유해 렌더러의 WeakMap VBO 캐시를 재사용한다.
   const torsoMesh = { ...box, texCoords: new Float32Array([[0, 1], [1, 1], [0, 0], [0, 0], [0, 0], [0, 0]]
     .flatMap(([col, row]) => atlasUV(plane.texCoords, col, row))) };
@@ -103,10 +114,10 @@
     normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
     texCoords: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
   };
-  function addEmblem(person, parent, id, position, height) {
-    const patch = part(parent, `${id}_patch`, DECAL, position, [height * 1.18, height * 1.18, 1],
-      [245, 245, 242], { visible: false, castShadow: false });
-    const logo = part(parent, `${id}_logo`, DECAL, [position[0], position[1], position[2] + .002], [height, height, 1],
+  function addEmblem(person, parent, id, position, height, patchWidth = height * 1.18) {
+    const patch = part(parent, `${id}_patch`, DECAL, position, [patchWidth, height * 1.15, 1],
+      [236, 236, 232], { visible: false, castShadow: false });
+    const logo = part(parent, `${id}_logo`, DECAL, [position[0], position[1], position[2] + .001], [height, height, 1],
       [255, 255, 255], { visible: false, castShadow: false, blend: 'alpha', decalHeight: height });
     person.patches.push(patch); person.decals.push(logo);
     return { patch, logo };
@@ -127,10 +138,10 @@
     outfit.pants.push(pelvis);
     part(pelvis, `${id}_belt`, 'box', [0, .058, 0], [.376, .031, .241], boots, { castShadow: false });
     const torso = joint(pelvis, 'torso', [0, .07, 0], {
-      primitive: torsoMesh, meshOffset: [0, .25, 0], meshScale: [.44, .53, .26], color, specular: .12, shininess: 12,
+      primitive: torsoMesh, meshOffset: [0, .25, 0], meshScale: [.44, .53, .26], color, ...MATERIALS.cloth,
     });
     outfit.jersey.push(torso); person.body = torso;
-    if (logo) addEmblem(person, torso, `${id}_chest`, [.105, .337, .134], .125);
+    if (logo) addEmblem(person, torso, `${id}_chest`, [.105, .337, .131], .125, .115);
     const neck = joint(torso, 'neck', [0, .509, 0], {
       primitive: 'cylinder', meshOffset: [0, .044, 0], meshScale: [.113, .115, .113], color: skin,
     });
@@ -138,6 +149,7 @@
     outfit.skin.push(neck, head);
     if (detail === 'high') {
       part(head, `${id}_nose`, 'sphere', [0, -.014, .117], [.025, .025, .027], skin, { castShadow: false });
+      part(head, `${id}_mouth`, 'sphere', [0, -.066, .104], [.033, .005, .008], [124, 73, 61], { castShadow: false });
       for (const sign of [-1, 1]) {
         part(head, `${id}_ear_${sign}`, 'sphere', [sign * .117, -.018, 0], [.023, .042, .025], skin, { castShadow: false });
         part(head, `${id}_eye_${sign}`, 'sphere', [sign * .045, .016, .112], [.016, .012, .009], [237, 230, 215], { castShadow: false });
@@ -145,15 +157,17 @@
       }
     }
     const capGroup = joint(head, 'capGroup', [0, .04, 0], { visible: options.cap !== false });
-    const crown = part(capGroup, `${id}_cap`, 'sphere', [0, .048, 0], [.131, .095, .131], color, { specular: .18, shininess: 18 });
-    const brim = part(capGroup, `${id}_cap_brim`, 'sphere', [0, .005, .128], [.14, .014, .093], color);
+    const crown = part(capGroup, `${id}_cap`, 'sphere', [0, .04, 0], [.132, .095, .136], color, MATERIALS.cap);
+    const brim = part(capGroup, `${id}_cap_brim`, 'sphere', [0, .016, .146], [.097, .007, .081], color,
+      { ...MATERIALS.cap, rotation: [.08, 0, 0] });
     outfit.cap.push(crown, brim); person.cap = crown;
-    if (detail !== 'low') outfit.cap.push(part(capGroup, `${id}_cap_button`, 'sphere', [0, .145, 0], .013, color, { castShadow: false }));
-    if (logo && options.cap !== false) addEmblem(person, capGroup, `${id}_cap_emblem`, [0, .065, .132], .07);
+    if (detail !== 'low') outfit.cap.push(part(capGroup, `${id}_cap_button`, 'sphere', [0, .135, 0], [.014, .009, .014], color,
+      { ...MATERIALS.cap, castShadow: false }));
+    if (logo && options.cap !== false) addEmblem(person, capGroup, `${id}_cap_emblem`, [0, .051, .137], .055, .057);
 
     for (const [side, sign] of [['L', 1], ['R', -1]]) {
       const shoulder = joint(torso, `shoulder${side}`, [sign * .228, .442, 0]);
-      outfit.jersey.push(part(shoulder, `${id}_sleeve_${side}`, sleeveMesh, [0, -.069, 0], [.155, .223, .155], color));
+      outfit.jersey.push(part(shoulder, `${id}_sleeve_${side}`, sleeveMesh, [0, -.069, 0], [.155, .223, .155], color, MATERIALS.cloth));
       outfit.skin.push(part(shoulder, `${id}_upper_arm_${side}`, 'cylinder', [0, -.215, 0], [.112, .23, .112], skin));
       const elbow = joint(shoulder, `elbow${side}`, [0, -.30, 0]);
       outfit.skin.push(part(elbow, `${id}_elbow_joint_${side}`, 'sphere', [0, 0, 0], [.055, .056, .055], skin),
@@ -171,8 +185,8 @@
       part(shoe, `${id}_sole_${side}`, 'box', [0, -.025, .048], [.134, .028, .237], [26, 28, 33]);
       part(shoe, `${id}_cleat_${side}`, 'sphere', [0, .01, .05], [.073, .053, .13], [47, 54, 62]);
     }
-    for (const p of outfit.pants) { p.texture = 'textures/pitcher_pants.png'; p.specular = .1; p.shininess = 10; }
-    for (const p of outfit.skin) { p.texture = 'textures/player_skin.png'; p.specular = .08; p.shininess = 8; }
+    for (const p of outfit.pants) Object.assign(p, MATERIALS.cloth, { texture: 'textures/pitcher_pants.png' });
+    for (const p of outfit.skin) Object.assign(p, MATERIALS.skin, { texture: 'textures/player_skin.png' });
     return person;
   }
 
@@ -196,22 +210,22 @@
   function gloveMesh(first) {
     const pieces = [{ mesh: sphere, scale: [.098, .105, .041] }];
     if (first) {
-      pieces.push({ mesh: sphere, position: [0, .064, 0], scale: [.10, .11, .043] });
+      pieces.push({ mesh: sphere, position: [0, -.064, 0], scale: [.10, .11, .043] });
     } else {
-      for (let i = 0; i < 4; i++) pieces.push({ mesh: sphere, position: [(i - 1.5) * .044, .085 - Math.abs(i - 1.5) * .009, 0], scale: [.027, .08, .039], rotation: [0, 0, (1.5 - i) * .13] });
+      for (let i = 0; i < 4; i++) pieces.push({ mesh: sphere, position: [(i - 1.5) * .044, -.085 + Math.abs(i - 1.5) * .009, 0], scale: [.027, .08, .039], rotation: [0, 0, -(1.5 - i) * .13] });
     }
-    pieces.push({ mesh: sphere, position: [-.104, .013, .009], scale: [.044, .085, .043], rotation: [0, 0, -.65] });
+    pieces.push({ mesh: sphere, position: [-.104, -.018, .009], scale: [.044, .085, .043], rotation: [0, 0, .65] });
     return mergeMeshes(pieces);
   }
   const gloveMeshes = { first: gloveMesh(true), standard: gloveMesh(false) };
   function makeGlove(person, { kind = 'infield' } = {}) {
     const size = kind === 'outfield' ? 1.13 : 1;
-    const node = add(person.joints.handL, `${person.id}_glove`, { position: [0, 0, 0], rotation: [0, 0, 0], scale: size });
-    const leather = { texture: 'textures/pitcher_glove.png', specular: .18, shininess: 14 };
+    const node = add(person.joints.handL, `${person.id}_glove`, { position: [0, -.02, .025], rotation: [0, 0, 0], scale: size });
+    const leather = { texture: 'textures/pitcher_glove.png', ...MATERIALS.glove };
     part(node, `${person.id}_glove_shell`, gloveMeshes[kind === 'first' ? 'first' : 'standard'], [0, 0, 0], [1, 1, 1], [142, 86, 45], leather);
     const pocket = part(node, `${person.id}_glove_pocket`, 'sphere', [0, 0, .04], [.071, .08, .014], [77, 43, 24], { ...leather, castShadow: false });
-    part(node, `${person.id}_glove_web`, 'box', [-.06, .095, .023], [.073, .07, .022], [112, 66, 34], { ...leather, castShadow: false });
-    part(node, `${person.id}_glove_strap`, 'box', [0, -.061, -.04], [.13, .037, .022], [105, 60, 30], { ...leather, castShadow: false });
+    part(node, `${person.id}_glove_web`, 'box', [-.06, -.095, .023], [.073, .07, .022], [112, 66, 34], { ...leather, castShadow: false });
+    part(node, `${person.id}_glove_strap`, 'box', [0, .061, -.04], [.13, .037, .022], [105, 60, 30], { ...leather, castShadow: false });
     person.glove = { node, pocket };
     return person.glove;
   }
@@ -244,7 +258,8 @@
       [outfit.cap, 'textures/pitcher_cap.png', cap],
     ];
     // 장비는 tintPath와 tintChannel로 상의/모자 색을 선택한다.
-    for (const gear of outfit.gear) groups.push([[gear], gear.tintPath, gear.tintChannel === 'cap' ? cap : team.color]);
+    for (const gear of outfit.gear) groups.push([[gear], gear.tintPath,
+      tone(gear.tintChannel === 'cap' ? cap : team.color, gear.tintFactor ?? 1)]);
     for (const [nodes, path, color] of groups) {
       if (!color) continue;
       for (const node of nodes) { node.color = [...color]; node.texture = undefined; }
@@ -260,6 +275,6 @@
     }
   }
 
-  window.FIELDER_PARTS = { DEG, clamp, smoothstep, add, part, addEmblem, makeHumanoid, makeGlove, mergeMeshes,
+  window.FIELDER_PARTS = { DEG, MATERIALS, tone, cropUV, clamp, smoothstep, add, part, addEmblem, makeHumanoid, makeGlove, mergeMeshes,
     torsoMesh, sleeveMesh, snapshotPose, restorePose, groundFeet, worldMatrix, worldPoint, aimWorld, solveArm, wearTeam };
 })();

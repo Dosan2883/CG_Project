@@ -139,29 +139,32 @@
     handRotR: [0, 0, 0], gloveRot: [-0.30, -0.15, -0.25], lookWeight: 1,
   };
   const pitchGather = {
-    ...pitchSet, pelvis: [-0.08, 0.790, 0.05], pelvisRot: [0.02, -1.38, 0.05], torso: [0.02, -0.12, 0.02],
-    footL: [0.04, 0.03, 0.28], footRotL: [0.24, -1.32, -0.05],
+    ...pitchSet, pelvis: [-0.08, 0.790, 0.05], pelvisRot: [0.02, -1.44, 0.06], torso: [0.02, -0.16, 0.02],
+    footL: [0.04, 0.03, 0.28], footRotL: [0.24, -1.42, -0.05],
     shoulderR: [-0.084, 1.082, -0.686], elbowRFlex: -1.895,
     handLLocal: [0.05, 0.31, 0.29], lookWeight: 0.35,
   };
   const pitchBalance = {
-    ...pitchSet, pelvis: [-0.12, 0.80, 0.05], pelvisRot: [-0.03, -1.42, 0.12], torso: [-0.05, -0.10, -0.04],
-    footL: [0.05, 0.54, 0.22], footRotL: [0.58, -1.15, -0.10],
+    ...pitchSet, pelvis: [-0.12, 0.80, 0.05], pelvisRot: [-0.04, -1.66, 0.15], torso: [-0.06, -0.20, -0.05],
+    // 종아리가 무릎 아래로 접히도록 발을 당겨 무릎을 몸통 하단 높이로 들어 올린다.
+    footL: [-0.40, 0.37, 0.19], footRotL: [0.62, -1.55, -0.12],
     footRotR: [0.08, -1.48, 0.04],
     shoulderR: [-0.156, 1.106, -0.727], elbowRFlex: -1.872,
     handLLocal: [0.06, 0.33, 0.29], lookWeight: 0.12,
   };
   const pitchBreak = {
-    ...pitchSet, pelvis: [-0.055, 0.745, 0.26], pelvisRot: [0.095, -1.05, 0.07], torso: [-0.11, -0.32, 0.09],
-    footL: [0.135, 0.16, 0.64], footRotL: [0.27, -0.25, -0.06],
+    ...pitchSet, pelvis: [-0.065, 0.725, 0.32], pelvisRot: [0.10, -1.30, 0.09], torso: [-0.10, -0.44, 0.11],
+    // 골반이 먼저 전진하고 왼발은 몸 아래에서 닫힌 채 따라간다.
+    footL: [0.02, 0.18, 0.54], footRotL: [0.34, -1.08, -0.08],
     footRotR: [0.33, -1.25, 0],
     shoulderR: [-0.30, -0.62, -0.68], elbowRFlex: -0.65,
     handLLocal: [0.62, 0.36, 0.22], bendL: [0.45, -0.80, -0.35],
-    handRotR: [0.14, -0.12, 0.18], gloveRot: [-0.18, 0.40, -0.15], lookWeight: 0.90,
+    handRotR: [0.14, -0.12, 0.18], gloveRot: [-0.18, 0.40, -0.15], lookWeight: 0.78,
   };
   const pitchPlant = {
-    ...pitchSet, pelvis: [0.015, 0.659, 0.55], pelvisRot: [0.11, -0.35, 0.03], torso: [0.02, -0.68, 0.10],
-    footL: [0.16, 0, 1.02], footRotL: [0, 0.18, 0],
+    ...pitchSet, pelvis: [0.015, 0.659, 0.55], pelvisRot: [0.11, -0.32, 0.04], torso: [0.00, -0.92, 0.14],
+    // 살짝 닫힌 앞발로 착지하고 이후 릴리스·감속 동안 위치를 유지한다.
+    footL: [0.11, 0, 1.00], footRotL: [0, -0.14, 0],
     footR: [-0.14, 0, 0.18], footRotR: [0.65, -0.78, 0.06],
     shoulderR: [-1.35, -0.58, -1.45], elbowRFlex: -1.52,
     handLLocal: [0.52, 0.30, 0.24], bendL: [0.55, -0.70, -0.50],
@@ -169,22 +172,23 @@
   };
   // 최대 외회전. 골반이 열릴 때 팔꿈치가 선행하고 던지는 손은 어깨 뒤에 남는다.
   const pitchAccel = {
-    ...pitchPlant, pelvis: [0.043, 0.677, 0.63], pelvisRot: [0.135, 0.26, -0.015], torso: [0.18, -0.30, -0.025],
+    ...pitchPlant, pelvis: [0.043, 0.677, 0.63], pelvisRot: [0.135, 0.34, -0.02], torso: [0.16, -0.48, -0.02],
     footR: [-0.18, 0.04, 0.44], footRotR: [0.80, -0.45, 0.10],
     shoulderR: [-2.05, 0.18, -1.55], elbowRFlex: -1.55,
     handLLocal: [0.39, 0.27, 0.24], bendL: [0.60, -0.60, -0.70],
     handRotR: [-0.67, -0.22, -0.22], gloveRot: [-0.43, 0.05, -0.37],
   };
   const pitchRelease = {
-    ...pitchPlant, pelvis: [0.075, 0.696, 0.715], pelvisRot: [0.14, 0.52, -0.06], torso: [0.42, 0.04, -0.18],
+    ...pitchPlant, pelvis: [0.075, 0.696, 0.715], pelvisRot: [0.14, 0.56, -0.06], torso: [0.42, 0.08, -0.18],
+    footRotL: [0, -0.06, 0],
     footR: [-0.23, 0.13, 0.70], footRotR: [0.72, -0.25, 0.08],
-    // 상체와 마운드 높이를 포함한 월드 좌표에서 공이 약 1.68m에 놓인다.
     shoulderR: [-0.70, 0.55, -1.88], elbowRFlex: -0.42,
     handLLocal: [0.23, 0.24, 0.24], bendL: [0.65, -0.50, -0.85],
     handRotR: [0.42, 0.16, 0.13], gloveRot: [-0.55, -0.35, -0.45], lookWeight: 0.93,
   };
   const pitchDecel = {
-    ...pitchRelease, pelvis: [0.10, 0.68, 0.825], pelvisRot: [0.16, 0.72, -0.10], torso: [0.62, 0.48, -0.24],
+    ...pitchRelease, pelvis: [0.10, 0.68, 0.825], pelvisRot: [0.16, 0.74, -0.10], torso: [0.62, 0.52, -0.24],
+    footRotL: [0, -0.04, 0],
     footR: [-0.27, 0.20, 1.00], footRotR: [0.40, -0.12, 0.04],
     shoulderR: [0.35, 1.25, -0.85], elbowRFlex: -0.50,
     handLLocal: [0.27, 0.20, 0.245], bendL: [0.70, -0.45, -0.85],
@@ -192,6 +196,7 @@
   };
   const pitchFielding = {
     ...pitchPlant, pelvis: [-0.016, 0.755, 0.94], pelvisRot: [0.10, 0.10, 0], torso: [0.18, -0.05, 0],
+    footRotL: [0, -0.04, 0],
     footR: [-0.24, 0, 1.10], footRotR: [0, -0.16, 0],
     shoulderR: [-0.205, 0.924, -0.904], elbowRFlex: -1.928,
     handLLocal: [0.08, 0.24, 0.32], bendL: [0.85, -0.65, -0.25],
@@ -215,7 +220,7 @@
 
   const pitchSpline = {
     monotone: new Set(['lookWeight', 'handLLocal', 'bendL', 'elbowRFlex']),
-    offsets: { pelvis: 0.55, pelvisRot: 2.6, torso: -0.6, handLLocal: 1.1, shoulderR: -1.0, elbowRFlex: -1.45, handRotR: -1.45 },
+    offsets: { pelvis: 0.55, pelvisRot: 2.6, torso: -0.9, handLLocal: 1.1, shoulderR: -1.0, elbowRFlex: -1.45, handRotR: -1.45 },
     // 같은 각속도 접선(rad/s)으로 릴리스 전후의 어깨 회전과 팔꿈치 신전을 연결한다.
     contactVel: { shoulderR: [4.5, 2.4, 1.8], elbowRFlex: 1.5 },
     contactScale: (track) => Math.min(1, DEFAULT_WINDUP / -track[0][0]),
@@ -325,7 +330,7 @@
     });
     const target = lerpVec3(chest.subarray(8, 11), [pose.torsoLift, 0, 1], clamp(pose.lookWeight));
     target[1] *= 0.70; // 팔로스루에서 몸통을 깊게 숙여도 시선은 홈 쪽에 가깝게 둔다.
-    applyGaze(pitcherJoints, chest, target);
+    applyGaze(pitcherJoints, chest, target, 1.50, 0.70);
     return chest;
   }
 
