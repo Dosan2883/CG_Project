@@ -9,7 +9,7 @@
   if (!G || !pb) return;
   const { RULES, ZONES, ZONE, rand, randInt, weighted, wait, buttonToZone, cellName, ballTarget } = G;
   const { SWING_LEAD, paintZones, startSwing, cheer, flashScoreboard, flashLights, hitFlight, resetBall, hideBall, toast, log, render } = G;
-  const fielders = window.FIELDERS; // fielders.js (포수·심판·야수)
+  const fielders = window.FIELDERS; // fielders/index.js (포수·심판·야수)
 
   // 한 번의 투구가 끝난 뒤: 결과 문구를 보여 주는 시간 → 공을 숨긴 뒤 다음 입력까지 쉬는 시간 (밀리초)
   const RESULT_SHOW_MS = 1000;
@@ -43,6 +43,7 @@
       lastSwing: null,           // 마지막 스윙 결과 (타이밍 바 표시용) { ...swingWindow, error, window }
     });
     G.stopCelebration?.(); // 다시 시작하면 세리머니를 거둠
+    fielders?.resetPose();
     resetBall();
     paintZones();
     log('게임 시작 버튼을 눌러 주세요.');
@@ -80,6 +81,7 @@
     G.dressTeams?.(battingTeamKey(), state.teams[battingTeam() === 'me' ? 'cpu' : 'me']);
     G.setZoneSplit?.(!playerBatting()); // 내가 수비할 때만 3칸, 공격할 때는 한 판
     fielders?.resetFielders();
+    fielders?.resetMitt();
     window.setCameraPreset?.(homeCamera());
     toast(`${state.inning}회${state.half === 'top' ? '초' : '말'} · ${playerBatting() ? '공격' : '수비'}`, '#9ecbff');
     log(playerBatting() ? '공격: "투구 받기"(Enter)를 누르고, 공이 오면 타이밍에 맞춰 스윙(F)!' : '수비: 던질 칸을 고르세요.');
@@ -150,7 +152,7 @@
     const travel = pb.pitchDuration;
     const start = G.nowSec();
     pb.triggerPitch(target, travel, start);
-    fielders?.catchAt(target, travel * 0.8);
+    fielders?.catchAt(target, travel);
     if (swingZone != null) startSwing(swingZone, travel, start); // 공 도착과 CPU 스윙의 임팩트를 맞춤
     await wait(travel * 1000 + 80);
 
@@ -233,7 +235,7 @@
     log('공이 온다! 타이밍에 맞춰 스윙 (F)');
     render();
     pb.triggerPitch(target, travel, start);
-    fielders?.catchAt(target, travel * 0.8);
+    fielders?.catchAt(target, travel);
 
     // 공이 도착하고, 늦게 누를 수 있는 시간까지 기다림
     await wait((travel + lastWindow() + 0.05) * 1000);
@@ -286,6 +288,7 @@
   }
 
   async function addStrike(message) {
+    fielders?.receiveBall();
     state.strikes++;
     fielders?.callStrike(); // 주심 스트라이크 콜
     if (state.strikes >= 3) {
@@ -301,6 +304,7 @@
   }
 
   async function addBall(message) {
+    fielders?.receiveBall();
     state.balls++;
     if (state.balls >= 4) {
       const runs = walk();

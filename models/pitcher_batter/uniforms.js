@@ -86,7 +86,7 @@
     assignTexture([pb.ball], 'baseball');
   }
 
-  Object.assign(pb, { applyBaseTextures, applyPitcherUniform, applyBatterUniform, applyTeamUniforms });
+  Object.assign(pb, { tintTexture: tint, applyBaseTextures, applyPitcherUniform, applyBatterUniform, applyTeamUniforms });
   applyBaseTextures();
   applyTeamUniforms();
 })();

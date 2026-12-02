@@ -25,13 +25,16 @@
   function debugPitch(zone = 1, thenSwing = false) {
     stopAll();
     pb.resetPose();
+    window.FIELDERS?.resetPose();
     pb.preparePitch(WINDUP);
     later(WINDUP, () => {
       const start = G.nowSec();
       const target = ZONES[zone].target;
       pb.triggerPitch(target, TRAVEL, start);
+      window.FIELDERS?.catchAt(target, TRAVEL);
+      later(TRAVEL, () => window.FIELDERS?.receiveBall());
       if (thenSwing) pb.startSwing(target, TRAVEL, start); // 공이 도착하는 순간 배트가 공 위치를 지나도록
-      later(TRAVEL + 1.4, () => { pb.finishPitch(); pb.ball.visible = false; });
+      later(TRAVEL + 1.4, () => { pb.finishPitch(); pb.ball.visible = false; window.FIELDERS?.resetMitt(); });
     });
   }
 
@@ -44,6 +47,7 @@
   function debugReset() {
     stopAll();
     pb.resetPose();
+    window.FIELDERS?.resetPose();
   }
 
   // ------------------------------------------------------------------

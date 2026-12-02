@@ -38,7 +38,7 @@ Term_Project/
 2. `common/provided_sphere_data.js`
 3. `common/primitives.js`
 4. `models/stadium_camera/`의 스크립트 → `models/pitcher_batter/models.js` → `uniforms.js` → `motion.js`
-5. `models/fielders.js` → `models/game/`의 스크립트
+5. `models/fielders/parts.js` → `catcher.js` → `fielders.js` → `index.js` → `models/game/`의 스크립트
 6. `common/app.js`
 
 브라우저의 Canvas에서 팀 색 텍스처를 합성할 수 있도록 프로젝트 폴더를 로컬 HTTP 서버로 열어 실행합니다.

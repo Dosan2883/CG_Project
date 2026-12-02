@@ -132,7 +132,7 @@
   let nextBurst = 0;
   let camAngle = 0;
 
-  // 경기장에 있던 사람들을 잠시 숨김: 야수·포수(미트)·심판 4명(fielders.js), 투수·타자, 덕아웃 감독·벤치 선수
+  // 경기장에 있던 사람들을 잠시 숨김: 야수·포수(미트)·심판 4명(fielders/index.js), 투수·타자, 덕아웃 감독·벤치 선수
   //   → 그라운드에는 단상 위 이긴 팀만 남음
   const findRoot = (id) => (window.SCENE_MODELS ?? []).find((n) => n.id === id);
   function setFieldPlayersVisible(on) {

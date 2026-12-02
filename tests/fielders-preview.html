@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<base href="../">
+<title>포수·수비수 1~4단계 확인</title>
+<style>
+body{margin:0;background:#111b27;color:#e6edf4;font:15px system-ui}header{padding:14px 22px}h1{font-size:20px;margin:0 0 8px}p{margin:6px 0;color:#c0cfdd}button,select{margin:4px;padding:7px;background:#273d52;color:white;border:1px solid #526c84;border-radius:4px}canvas{display:block;width:100%;height:75vh}#status{padding:10px 22px}
+</style>
+<header><h1>포수·수비수 모델 · 모션 확인</h1><p>1~4단계 모듈을 따로 확인하는 장면입니다.</p>
+<button onclick="view('front')">포수 앞</button><button onclick="view('back')">포수 뒤</button><button onclick="view('side')">포수 옆</button><button onclick="view('infield')">내야수</button><button onclick="view('outfield')">외야수</button>
+<select id="course"><option value="0,.85">가운데</option><option value="0,1.117">높게</option><option value="0,.583">낮게</option><option value=".385,1.42">높은 바깥 공</option><option value="-.385,.28">낮은 바깥 공</option></select>
+<button onclick="receive()">포구</button><button onclick="FIELDER_CATCHER.resetMitt()">미트 복귀</button><button onclick="chase(true)">수비 성공</button><button onclick="chase(false)">추격 실패</button><button onclick="FIELDER_DEFENSE.resetFielders()">야수 복귀</button><button onclick="team()">팀 변경</button>
+</header><canvas id="glCanvas" width="1200" height="780"></canvas><div id="status">초기화 중</div>
+<script src="../common/matrix.js"></script><script src="../common/provided_sphere_data.js"></script><script src="../common/primitives.js"></script>
+<!-- 기존 틴트 캐시를 그대로 사용한다. 경기장/게임 컨트롤러는 이 확인 장면에 로드하지 않는다. -->
+<script src="../models/pitcher_batter/models.js"></script><script src="../models/pitcher_batter/uniforms.js"></script>
+<script src="../models/fielders/parts.js"></script><script src="../models/fielders/catcher.js"></script><script src="../models/fielders/fielders.js"></script>
+<script src="tests/fielders-preview.js"></script><script src="../common/app.js"></script>
+</html>

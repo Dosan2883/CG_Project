@@ -35,7 +35,11 @@
   <script src="models/pitcher_batter/models.js"></script>
   <script src="models/pitcher_batter/uniforms.js"></script>
   <script src="models/pitcher_batter/motion.js"></script>
-  <script src="models/fielders.js"></script>
+  <!-- 포수·수비수·심판: 공통 파츠 → 포수 → 야수 → 게임 API -->
+  <script src="models/fielders/parts.js"></script>
+  <script src="models/fielders/catcher.js"></script>
+  <script src="models/fielders/fielders.js"></script>
+  <script src="models/fielders/index.js"></script>
   <!-- 역할 3: 게임 (이 순서대로 불러야 함) -->
   <script src="models/game/rules.js"></script>
   <script src="models/game/effects.js"></script>
