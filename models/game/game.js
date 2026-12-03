@@ -1,13 +1,13 @@
 'use strict';
 
-// [역할 3: 게임] 4/4 — 경기 진행
+// [역할 3: 게임] 경기 진행
 //   볼카운트·아웃·진루·득점·공수 교대·경기 종료, CPU 두뇌, 플레이어 입력
 //   규칙 수치는 rules.js, 화면에 보이는 것은 effects.js(3D·소리)와 ui.js(점수판·버튼)가 맡습니다.
 (function () {
   const G = window.GAME_CONTROLLER;
   const pb = window.PITCHER_BATTER;
   if (!G || !pb) return;
-  const { RULES, ZONES, ZONE, rand, randInt, weighted, wait, buttonToZone, cellName, ballTarget } = G;
+  const { RULES, ZONES, ZONE, rand, randInt, weighted, wait, cellName, ballTarget } = G;
   const { SWING_LEAD, paintZones, startSwing, cheer, flashScoreboard, flashLights, hitFlight, resetBall, hideBall, toast, log, render } = G;
   const fielders = window.FIELDERS; // fielders/index.js (포수·심판·야수)
 
@@ -140,8 +140,7 @@
     state.busy = true;
     render();
 
-    const playerIsPitcher = !playerBatting();
-    paintZones(playerIsPitcher ? { [pitchZone]: 'mine' } : {}); // 공격할 때는 칸을 고르지 않으므로 표시 없음
+    paintZones({ [pitchZone]: 'mine' });
 
     // 안 휘두르면 스트라이크/볼을 던지기 전에 정함 → 볼이면 고른 칸 바로 바깥으로 살짝 빗나감
     const takeCall = swingZone == null ? weighted(RULES.takeOdds) : null;
@@ -158,24 +157,19 @@
 
     // 도착 후 상대(CPU)의 선택을 보여줌: 내 칸 노랑, CPU 칸 빨강, 맞힌 칸 초록
     const marks = {};
-    if (playerIsPitcher) {
-      if (swingZone != null) marks[swingZone] = 'cpu';
-      marks[pitchZone] = 'mine';
-    } else {
-      marks[pitchZone] = 'cpu';
-      if (swingZone != null) marks[swingZone] = 'mine';
-    }
+    if (swingZone != null) marks[swingZone] = 'cpu';
+    marks[pitchZone] = 'mine';
     // CPU 타자: 칸이 맞으면 공을 침. 칸이 틀려도 cpuExtraContactChance 확률로 배트에 맞힘
     const contact = swingZone != null &&
-      (swingZone === pitchZone || (playerIsPitcher && rand() < RULES.cpuExtraContactChance));
+      (swingZone === pitchZone || rand() < RULES.cpuExtraContactChance);
     if (contact) marks[pitchZone] = 'hit';
     paintZones(marks);
 
-    const who = playerIsPitcher ? `투구 ${cellName(pitchZone)}` : `상대 투구 ${cellName(pitchZone)}`;
+    const who = `투구 ${cellName(pitchZone)}`;
     // CPU가 내 습관을 읽고 고른 경우 표시
-    const readTag = playerIsPitcher && state.cpuRead ? ' (CPU가 노림수!)' : '';
+    const readTag = state.cpuRead ? ' (CPU가 노림수!)' : '';
     const swingText = swingZone == null ? '타자 안 휘두름'
-      : playerIsPitcher ? `스윙 ${cellName(swingZone)}${readTag}` : '스윙';
+      : `스윙 ${cellName(swingZone)}${readTag}`;
 
     if (swingZone == null) {
       if (takeCall === 'strike') await addStrike(`${who} · ${swingText} → 스트라이크`);
@@ -465,7 +459,7 @@
   function onPitchButton(button) {
     if (state.busy || state.over || state.choosing || playerBatting()) return;
     state.lastPitchButton = button;
-    const pitchZone = buttonToZone(button);
+    const pitchZone = button;
     state.cpuRead = false;
     const swingZone = cpuSwingZone();
     state.habit.pitch[pitchZone]++;
@@ -474,12 +468,15 @@
 
   // 키보드 (한글 입력 상태에서도 동작하도록 e.code 사용)
   //   Q: 마지막 칸으로 다시 던지기(수비) / Enter: 투구 받기(공격) / F: 스윙(공격)
-  //   Space는 카메라 위로 이동에 쓰여서 스윙 키로 쓰지 않음
   window.addEventListener('keydown', (e) => {
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     if (e.repeat) return;
     if (e.code === 'KeyQ') onPitchButton(state.lastPitchButton);
-    else if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); requestPitch(); }
+    else if ((e.code === 'Enter' || e.code === 'NumpadEnter') &&
+      !state.busy && !state.over && playerBatting()) {
+      e.preventDefault();
+      requestPitch();
+    }
     else if (e.code === 'KeyF') pressSwing();
   });
 

@@ -2,6 +2,33 @@
 
 // 기존 제공 행렬 함수와 야구 프로젝트용 변환 유틸리티입니다.
 
+const DEG = Math.PI / 180;
+
+function clamp(value, min = 0, max = 1) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function smoothstep(t) {
+  const value = clamp(t);
+  return value * value * (3 - 2 * value);
+}
+
+function addVec3(a, b) {
+  return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+}
+
+function subVec3(a, b) {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+
+function scaleVec3(vector, scale) {
+  return [vector[0] * scale, vector[1] * scale, vector[2] * scale];
+}
+
+function nowSec() {
+  return performance.now() / 1000;
+}
+
 function multiply(a, b) {
   return multiplyInto(new Float32Array(16), a, b);
 }

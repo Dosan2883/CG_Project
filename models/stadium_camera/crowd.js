@@ -15,7 +15,7 @@
   const CROWD_GROUPS = 8;
   const SEAT_SPACING = 1.0;   // 한 줄 안에서 사람 간격 (m)
   const EMPTY_SEAT_RATE = 0.18;
-  const FAN_SEAT_CLEAR = 1.3; // 관중 시점(카메라 9번) 자리에서 이 거리(m) 안은 비움 (카메라 앞을 가리지 않게)
+  const FAN_SEAT_CLEAR = 1.3; // 관중 시점(카메라 6번) 자리에서 이 거리(m) 안은 비움 (카메라 앞을 가리지 않게)
   const SHIRT_COLORS = [       // 빨강, 파랑, 흰색, 검정
     [0.85, 0.15, 0.15], [0.15, 0.30, 0.75], [0.95, 0.95, 0.95], [0.12, 0.12, 0.14],
   ];

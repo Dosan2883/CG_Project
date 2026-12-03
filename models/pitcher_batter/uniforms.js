@@ -5,39 +5,7 @@
   const pb = window.PITCHER_BATTER;
   const { pitcher, batter } = pb.outfitParts;
   const DEFAULT_FIELDING_TEAM = { color: [79, 149, 216], cap: [33, 96, 155] };
-  const imageCache = new Map();
-  const tintCache = new Map();
   const activeTeams = new WeakMap();
-
-  function loadImage(path) {
-    if (!imageCache.has(path)) {
-      imageCache.set(path, new Promise((resolve, reject) => {
-        const image = new Image();
-        image.onload = () => resolve(image);
-        image.onerror = reject;
-        image.src = path;
-      }));
-    }
-    return imageCache.get(path);
-  }
-
-  function tint(path, color) {
-    const key = `${path}|${color.join(',')}`;
-    if (!tintCache.has(key)) {
-      tintCache.set(key, loadImage(path).then((image) => {
-        const canvas = document.createElement('canvas');
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(image, 0, 0);
-        ctx.globalCompositeOperation = 'multiply';
-        ctx.fillStyle = `rgb(${color.join(',')})`;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        return canvas; // PNG 인코딩·디코딩 없이 렌더러가 같은 캔버스를 직접 공유한다.
-      }).catch(() => null)); // 로딩 실패 시 모델의 팀 색상으로 출력
-    }
-    return tintCache.get(key);
-  }
 
   function assignTexture(parts, name) {
     for (const part of parts) part.texture = `textures/${name}.png`;
@@ -56,7 +24,7 @@
         part.color = color;
         part.texture = undefined;
       }
-      tint(`textures/${name}.png`, color).then((texture) => {
+      window.TEXTURE_UTILS.tintTexture(`textures/${name}.png`, color).then((texture) => {
         if (texture && activeTeams.get(outfit) === version) {
           for (const part of parts) part.texture = texture;
         }
@@ -79,14 +47,6 @@
   }
 
   function applyBaseTextures() {
-    for (const part of [...pitcher.jersey, ...pitcher.pants, ...pitcher.skin]) {
-      part.specular = 0;
-      part.shininess = 10;
-    }
-    for (const part of pitcher.cap) {
-      part.specular = 0.08;
-      part.shininess = 10;
-    }
     assignTexture(pitcher.pants, 'pitcher_pants');
     assignTexture(pitcher.glove, 'pitcher_glove');
     assignTexture(batter.pants, 'batter_pants');
@@ -95,8 +55,7 @@
     assignTexture([pb.ball], 'baseball');
   }
 
-  Object.assign(pb, { defaultFieldingTeam: DEFAULT_FIELDING_TEAM, tintTexture: tint,
-    applyBaseTextures, applyPitcherUniform, applyBatterUniform, applyTeamUniforms });
+  Object.assign(pb, { defaultFieldingTeam: DEFAULT_FIELDING_TEAM, applyTeamUniforms });
   applyBaseTextures();
   applyTeamUniforms(undefined, DEFAULT_FIELDING_TEAM);
 })();

@@ -22,7 +22,6 @@
   //     DUGOUT_OUT = 파울 라인에서 덕아웃 중심까지 거리 (stadium_model.js가 STADIUM_INFO.dugoutOffset으로 알려 줌)
   //     덕아웃 상자는 바닥 기준 높이 2.2 + 지붕 0.2, 앞면(그라운드 쪽) = 로컬 −z
   //   엠블럼 판은 지붕 위에 눕혀서 붙임 (판 앞면이 하늘을 봄)
-  //     X축 −90°: 판의 앞면 +z → 위(+y), 이미지 위쪽 +y → −z
   //     Y축 회전 = 덕아웃 회전(s·FOUL): 이미지 위쪽이 덕아웃 앞(그라운드 쪽)을 향함
   //       → 덕아웃 뒤 관중석에서 그라운드 쪽을 보며 내려다보면 글자가 똑바로 읽힘
   // ------------------------------------------------------------------
@@ -32,17 +31,20 @@
     const DUGOUT_OUT = window.STADIUM_INFO?.dugoutOffset ?? 14.5;
     const SIGN_HEIGHT = 3.6;   // 엠블럼 세로 길이 (m) — 지붕 폭 4.4m 안에 들어가는 크기
     const ROOF_TOP = 2.4;      // 덕아웃 지붕 윗면 높이
+    function dugoutTransform(side) {
+      const d = parts.dir(side * parts.FOUL), n = parts.dir(side * 135 * DEG);
+      return { center: [d[0] * 24 + n[0] * DUGOUT_OUT, 0, d[2] * 24 + n[2] * DUGOUT_OUT],
+        yaw: side * parts.FOUL };
+    }
     const signs = DUGOUT_SIDES.map(({ s, team }) => {
-      const d = parts.dir(s * parts.FOUL), n = parts.dir(s * 135 * Math.PI / 180);
-      const center = [d[0] * 24 + n[0] * DUGOUT_OUT, 0, d[2] * 24 + n[2] * DUGOUT_OUT];
+      const { center, yaw } = dugoutTransform(s);
       // 지붕 한가운데, 지붕 윗면보다 2cm 위 (지붕과 겹쳐 깜빡이지 않게)
       const position = [center[0], ROOF_TOP + 0.02, center[2]];
       const info = G.TEAMS[team];
       // 눕힌 뒤 이미지 위쪽(로컬 −z)을 덕아웃과 같이 s·FOUL만큼 돌림 → 덕아웃 앞(그라운드 쪽)을 향함
-      const yaw = s * parts.FOUL;
       return {
-        id: `dugout_sign_${team}`, primitive: G.QUAD, position, rotation: [-Math.PI / 2, yaw, 0],
-        meshScale: [SIGN_HEIGHT * info.markAspect, SIGN_HEIGHT, 1],
+        id: `dugout_sign_${team}`, primitive: 'plane', position, rotation: [0, yaw, 0],
+        meshScale: [SIGN_HEIGHT * info.markAspect, 1, SIGN_HEIGHT],
         color: [255, 255, 255], texture: info.mark, blend: 'alpha', castShadow: false,
       };
     });
@@ -56,21 +58,18 @@
     //   감독: 공수 상관없이 항상 자기 팀 덕아웃의 홈플레이트 쪽 끝에 있음 (팀 모자 + 어두운 점퍼)
     //   덕아웃 로컬 좌표 (x = 길이 방향, z = 앞뒤, 앞 = −z) → 월드: Y축으로 s·FOUL 돌리고 덕아웃 중심으로 이동
     // ------------------------------------------------------------------
-    const F = window.FIELDERS, P = window.FIELDER_PARTS, D = window.FIELDER_DEFENSE;
-    if (F?.makePerson) {
-      const DEG = Math.PI / 180;
+    const P = window.FIELDER_PARTS, D = window.FIELDER_DEFENSE;
+    if (P && typeof D?.makeFielder === 'function') {
       const BENCH_SIZE = 8;               // 9명 중 타자를 뺀 인원
       const BENCH_Z = -2.6;               // 덕아웃 앞 (덕아웃 깊이 4m → 앞면 z = −2)
       const FOUL_GRASS_Y = .07;           // stadium_model.js의 파울 지역 잔디 윗면
       const MANAGER_JACKET = [45, 45, 55];
-      const articulated = Boolean(P && typeof D?.makeFielder === 'function');
       const benches = {};
       const managers = [];
 
       function setWatchPose(person, index, homeEnd) {
         const j = person.joints;
         const preset = index % 4;
-        person.watchPose = ['arms_crossed', 'hands_on_hips', 'lean_watch', 'relaxed_stand'][preset];
         j.torso.rotation = [0, 0, 0];
         j.neck.rotation = [0, -homeEnd * (18 + preset * 2) * DEG, 0];
         for (const [side, sign] of [['L', 1], ['R', -1]]) {
@@ -159,9 +158,7 @@
       }
 
       for (const { s, team } of DUGOUT_SIDES) {
-        const d = parts.dir(s * parts.FOUL), n = parts.dir(s * 135 * Math.PI / 180);
-        const center = [d[0] * 24 + n[0] * DUGOUT_OUT, 0, d[2] * 24 + n[2] * DUGOUT_OUT];
-        const yaw = s * parts.FOUL;
+        const { center, yaw } = dugoutTransform(s);
         const toWorld = (x, z) => [center[0] + Math.cos(yaw) * x + Math.sin(yaw) * z, FOUL_GRASS_Y,
           center[2] - Math.sin(yaw) * x + Math.cos(yaw) * z];
         const info = G.TEAMS[team];
@@ -173,27 +170,21 @@
           const zJitter = (((i * 5) % 7) - 3) / 3 * .07;
           const height = 1.76 + (i % 5) * .02;
           const position = toWorld(x, BENCH_Z + zJitter);
-          const person = articulated
-            ? D.makeFielder(`bench_${team}_${i}`, position, { detail: 'low', logo: true, height, glove: false })
-            : F.makePerson(`bench_${team}_${i}`, position, { logo: true });
+          const person = D.makeFielder(`bench_${team}_${i}`, position, { detail: 'low', logo: true, height, glove: false });
           person.rotation = [0, yaw + (((i * 3) % 7) - 3) * 2 * DEG, 0]; // 그라운드 쪽을 봄
           person.visible = false;
-          if (articulated) {
-            setWatchPose(person, i, homeEnd);
-            rememberWatchPose(person, i * .91 + (s > 0 ? 1.37 : 0));
-          }
-          F.wearTeam(person, info);
+          setWatchPose(person, i, homeEnd);
+          rememberWatchPose(person, i * .91 + (s > 0 ? 1.37 : 0));
+          P.wearTeam(person, info);
           return person;
         });
 
         const managerPos = toWorld(homeEnd * 6.4, BENCH_Z - 0.5);
-        const manager = articulated
-          ? makeDugoutManager(`manager_${team}`, managerPos, homeEnd)
-          : F.makePerson(`manager_${team}`, managerPos, { logo: true });
+        const manager = makeDugoutManager(`manager_${team}`, managerPos, homeEnd);
         manager.rotation = [0, yaw, 0];
         manager.visible = true;
-        if (articulated) rememberWatchPose(manager, s > 0 ? 2.43 : .57);
-        F.wearTeam(manager, info, MANAGER_JACKET);
+        rememberWatchPose(manager, s > 0 ? 2.43 : .57);
+        P.wearTeam(manager, info, MANAGER_JACKET);
         managers.push(manager);
       }
       const dugoutPeople = [...managers, ...Object.values(benches).flat()];
@@ -218,7 +209,7 @@
       window.updateBaseballScene = function (timeSec, dt) {
         if (typeof previousUpdate === 'function') previousUpdate(timeSec, dt);
         if (dugoutRoot.visible === false) return;
-        const now = Number.isFinite(timeSec) ? timeSec : performance.now() / 1000;
+        const now = Number.isFinite(timeSec) ? timeSec : nowSec();
         for (const person of dugoutPeople) {
           if (!person.visible || !person.readyPose) continue;
           const j = person.joints, ready = person.readyPose, phase = person.dugoutPhase;

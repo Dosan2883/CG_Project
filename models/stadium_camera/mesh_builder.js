@@ -7,8 +7,8 @@
 //   2) stadium_model.js  경기장 모양(말발굽 2층 관중석·외야석·둥근 지붕·외벽·정문) + 노드 트리 조립 → window.SCENE_MODELS
 //   3) city.js           외야 너머 아파트 (낮 건물 + 밤 겹)
 //   4) crowd.js          관중 배치 + 들썩임 애니메이션
-//   5) lighting.js       시간대 조명(태양·하늘·경기장 조명·아파트 밤 창문) + 슬라이더·버튼 11
-//   6) camera.js         카메라 버튼 3~10 (시점·공 따라가기·자유 카메라·멈춤) + 숫자 키
+//   5) lighting.js       시간대 조명(태양·하늘·경기장 조명·아파트 밤 창문) + 슬라이더·낮·밤 버튼
+//   6) camera.js         카메라 버튼 1~9, 0 (시점·공 따라가기·자유 카메라·멈춤) + 숫자 키
 //
 // 좌표계·단위 (팀 공통으로 맞추면 좋은 값)
 //   - 단위: m (실제 야구장 규격)
@@ -24,7 +24,6 @@
 (function () {
   const BASE_DIST = 27.43;   // 베이스 간 거리 (90ft)
   const MOUND_DIST = 18.44;  // 홈 ~ 투수판 (60ft 6in)
-  const DEG = Math.PI / 180;
   const FOUL = 45 * DEG;     // 파울 라인 각도 (중견수 방향 기준 ±45°)
   const FIELD_CENTER = [0, 0, -40]; // 벽 법선을 그라운드 쪽으로 맞출 때 기준점
 
@@ -90,7 +89,7 @@
       const a = points[Math.max(i - 1, 0)];
       const b = points[Math.min(i + 1, count - 1)];
       let n = normalize([-(b[2] - a[2]), 0, b[0] - a[0]]);
-      if (n[0] * (p[0] - FIELD_CENTER[0]) + n[2] * (p[2] - FIELD_CENTER[2]) < 0) n = n.map((x) => -x);
+      if (dot(n, subVec3(p, FIELD_CENTER)) < 0) n = scaleVec3(n, -1);
       return n;
     });
   }

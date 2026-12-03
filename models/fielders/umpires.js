@@ -4,7 +4,6 @@
 (function () {
   const P = window.FIELDER_PARTS;
   const { DEG, add, part, smoothstep, snapshotPose, restorePose, groundFeet } = P;
-  const nowSec = () => performance.now() / 1000;
   const SHIRT = [28, 36, 52], COLLAR = [22, 28, 40], SLACKS = [96, 100, 108];
   const BLACK = [18, 22, 30], LEATHER = [20, 22, 26], SILVER = [132, 140, 150];
   const cloth = { ...P.MATERIALS.cloth, castShadow: false };
@@ -15,7 +14,7 @@
   const primitives = window.getPrimitives();
   const fixedMeshes = new Map();
 
-  // 같은 관절·재질을 쓰는 소형 장식을 병합한다. 원래 ID 노드는 조회용 피벗으로 남긴다.
+  // 같은 관절·재질을 쓰는 소형 장식을 병합하고 원본 노드를 제거한다.
   function mergeFixedParts(parent, id, nodes, color, material, cacheKey) {
     let mesh = fixedMeshes.get(cacheKey);
     if (!mesh) {
@@ -26,34 +25,15 @@
       })));
       fixedMeshes.set(cacheKey, mesh);
     }
-    for (const node of nodes) node.primitive = undefined;
+    const merged = new Set(nodes);
+    parent.children = parent.children.filter((node) => !merged.has(node));
     return part(parent, id, mesh, [0, 0, 0], 1, color, material);
   }
 
   // 모든 프레임과 가로·세로 바를 한 번 생성한 철망 메쉬로 묶는다.
   function makeMaskMesh() {
-    const positions = [], normals = [], texCoords = [], indices = [];
-    const unit = (v) => { const size = Math.hypot(...v); return v.map((n) => n / size); };
-    function tube(a, b, radius) {
-      const axis = unit(b.map((v, i) => v - a[i]));
-      const tangent = unit(cross(axis, Math.abs(axis[1]) < .9 ? [0, 1, 0] : [1, 0, 0]));
-      const bitangent = cross(axis, tangent), start = positions.length / 3, sides = 8;
-      for (let end = 0; end < 2; end++) {
-        for (let i = 0; i <= sides; i++) {
-          const angle = i / sides * Math.PI * 2;
-          const normal = tangent.map((v, j) => v * Math.cos(angle) + bitangent[j] * Math.sin(angle));
-          positions.push(...normal.map((v, j) => (end ? b : a)[j] + radius * v));
-          normals.push(...normal); texCoords.push(i / sides, end);
-          if (end && i < sides) {
-            const p = start + i, q = p + sides + 1;
-            indices.push(p, p + 1, q, p + 1, q + 1, q);
-          }
-        }
-      }
-    }
-    function line(points, radius = .007) {
-      for (let i = 1; i < points.length; i++) tube(points[i - 1], points[i], radius);
-    }
+    const lines = [];
+    const line = (points, radius = .007) => lines.push({ points, radius });
     const rim = Array.from({ length: 33 }, (_, i) => {
       const angle = i / 32 * Math.PI * 2;
       return [.15 * Math.cos(angle), -.012 + .168 * Math.sin(angle), .171];
@@ -72,8 +52,7 @@
         return [x, y, .171 + .046 * Math.sin(i / 12 * Math.PI)];
       }));
     }
-    return { positions: new Float32Array(positions), normals: new Float32Array(normals),
-      texCoords: new Float32Array(texCoords), indices: new Uint16Array(indices) };
+    return P.wireMesh(lines);
   }
   const UMPIRE_MASK_MESH = makeMaskMesh();
 
@@ -115,7 +94,6 @@
     mergeFixedParts(indicator, `${id}_indicator_dials_mesh`, dials, [125, 130, 136], plastic, 'indicator_dials');
     for (const side of ['L', 'R']) part(j[`shoe${side}`], `${id}_shoe_plate_${side}`, 'sphereMedium', [0, .049, .085],
       [.071, .023, .096], BLACK, { specular: .25, shininess: 22, castShadow: false });
-    person.mask = mask; person.indicator = indicator;
   }
 
   function setReady(person, plate) {
@@ -142,17 +120,7 @@
     const j = person.joints;
     if (plate) { person.rotation = [0, 0, 0]; j.shoulderR.id = 'umpire_arm'; j.torso.meshScale[2] = .30; }
     // 심판복은 팀 유니폼 갱신에 참여하지 않는 고정 팔레트다.
-    for (const node of person.outfit.pants) { node.color = [...SLACKS]; node.texture = undefined; }
-    for (const node of person.outfit.cap) node.color = [...BLACK];
-    const tint = window.PITCHER_BATTER?.tintTexture;
-    if (typeof tint === 'function') {
-      for (const [nodes, path, color] of [[person.outfit.jersey, 'textures/pitcher_uniform.png', SHIRT],
-        [person.outfit.cap, 'textures/pitcher_cap.png', BLACK]]) {
-        tint(path, color).then((texture) => {
-          if (texture) for (const node of nodes) node.texture = texture;
-        });
-      }
-    }
+    P.wearTeam(person, { color: SHIRT, cap: BLACK });
     const front = plate ? .151 : .131;
     const collarParts = [part(j.torso, `${id}_collar`, 'cylinder', [0, .49, 0], [.15, .043, .15], COLLAR, cloth)];
     for (const sign of [-1, 1]) collarParts.push(part(j.torso, `${id}_collar_tip_${sign}`, 'box', [sign * .047, .464, front],
@@ -178,12 +146,6 @@
   const people = [umpire, ...baseUmpires].map((node, index) => ({ node, ready: snapshotPose(node), phase: index * .97 }));
   let strike = null;
 
-  function blendPose(person, targets, weight) {
-    for (const [name, target] of Object.entries(targets)) {
-      const joint = person.joints[name];
-      joint.rotation = joint.rotation.map((angle, axis) => angle + (target[axis] - angle) * weight);
-    }
-  }
   function callStrike() { strike = { start: nowSec() }; }
   function resetPose() {
     strike = null;
@@ -203,7 +165,7 @@
     const weight = elapsed < .18 ? smoothstep(elapsed / .18) :
       elapsed <= .85 ? 1 : 1 - smoothstep((elapsed - .85) / .35);
     const recoil = elapsed >= .18 && elapsed < .30 ? Math.sin((elapsed - .18) / .12 * Math.PI * 2) * 8 * DEG : 0;
-    blendPose(umpire, {
+    P.blendPose(umpire, {
       torso: [4 * DEG, -8 * DEG, 0], neck: [-4 * DEG, 8 * DEG, 0],
       shoulderR: [-25 * DEG, 0, 135 * DEG], elbowR: [-95 * DEG + recoil, 0, 0],
       handR: [.12, -.15, -.08],

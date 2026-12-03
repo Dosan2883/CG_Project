@@ -12,7 +12,6 @@
     info.bases?.second ?? [0, 0, -38.8],
     info.bases?.third ?? [-19.4, 0, -19.4],
   ];
-  const nowSec = () => performance.now() / 1000;
 
   // 루 주자와 우승 단상 선수가 공유하는 외형 조립. 배치·포즈·장면 등록은 호출자가 담당한다.
   function makeRunner(id, position, options = {}) {
@@ -63,7 +62,7 @@
     node.rotation = [0, yaw, 0];
     node.visible = false;
     setReady(node);
-    return { node, position, yaw, ready: snapshotPose(node), phase: index * 1.37 };
+    return { node, ready: snapshotPose(node), phase: index * 1.37 };
   });
   const runnerNodes = runners.map(({ node }) => node);
   let teamSignature = null;
@@ -82,14 +81,6 @@
       if (visible !== node.visible) restorePose(node, ready);
       node.visible = visible;
     });
-  }
-
-  function resetPose() {
-    for (const runner of runners) {
-      runner.node.position = [...runner.position];
-      runner.node.rotation = [0, runner.yaw, 0];
-      restorePose(runner.node, runner.ready);
-    }
   }
 
   function update(timeSec = nowSec()) {
@@ -111,5 +102,5 @@
     }
   }
 
-  window.FIELDER_RUNNERS = { runnerNodes, makeRunner, showRunners, update, resetPose };
+  window.FIELDER_RUNNERS = { runnerNodes, makeRunner, showRunners, update };
 })();

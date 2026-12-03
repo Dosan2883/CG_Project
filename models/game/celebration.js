@@ -8,12 +8,10 @@
 (function () {
   const G = window.GAME_CONTROLLER;
   const pb = window.PITCHER_BATTER;
-  const F = window.FIELDERS;
   const P = window.FIELDER_PARTS;
   const R = window.FIELDER_RUNNERS;
-  if (!G || !F?.makePerson) return;
-  const DEG = Math.PI / 180;
-  const rand = Math.random; // 연출용 (게임 난수 G.rng와 따로)
+  if (!G || !P || typeof R?.makeRunner !== 'function') return;
+  const rand = Math.random;
 
   // ------------------------------------------------------------------
   // 1) 단상: 마운드를 통째로 덮는 원형 3단 (웨딩 케이크처럼 위로 갈수록 작은 원기둥)
@@ -68,10 +66,7 @@
   }
 
   const players = SPOTS.map((pos, i) => {
-    // 공용 주자 모듈이 없는 독립 실행 환경은 기존 경량 모델을 사용한다.
-    const person = typeof R?.makeRunner === 'function' && P
-      ? R.makeRunner(`champion_${i}`, pos, { detail: 'medium', logo: true, earflaps: 'both' })
-      : F.makePerson(`champion_${i}`, pos, { logo: true });
+    const person = R.makeRunner(`champion_${i}`, pos, { detail: 'medium', logo: true, earflaps: 'both' });
     person.rotation = [0, Math.PI, 0]; // 몸 앞(로컬 −z)이 홈플레이트 쪽(+z)을 보게
     person.baseY = pos[1];
     person.basePosition = [...pos];
@@ -79,10 +74,8 @@
     person.jumpHeight = i === 0 ? .62 : i < 4 ? .54 + rand() * .04 : .50 + rand() * .06;
     person.speed = i === 0 ? 1.48 : i < 4 ? 1.38 + rand() * .14 : 1.35 + rand() * .20;
     person.spread = (i === 0 ? 4 : (rand() * 2 - 1) * (i < 4 ? 5 : 6)) * DEG;
-    if (person.joints && P) {
-      readyChampion(person);
-      person.basePose = P.snapshotPose(person);
-    }
+    readyChampion(person);
+    person.basePose = P.snapshotPose(person);
     return person;
   });
   const podiumRoot = { id: 'celebration_podium', visible: false, children: [...podiumParts, ...players] };
@@ -90,14 +83,10 @@
   function resetChampion(person) {
     person.position = [...person.basePosition];
     person.rotation = [0, Math.PI, 0];
-    if (person.basePose) P.restorePose(person, person.basePose);
+    P.restorePose(person, person.basePose);
   }
 
   function poseChampionJump(person, timeSec) {
-    if (!person.basePose) {
-      person.position[1] = person.baseY + Math.abs(Math.sin(timeSec * 5 + person.phase * Math.PI * 2)) * .55;
-      return;
-    }
     resetChampion(person);
     const j = person.joints;
     const cycle = ((timeSec * person.speed + person.phase) % 1 + 1) % 1;
@@ -178,11 +167,9 @@
   }
 
   // 폭죽 터지는 소리: 짧은 노이즈를 걸러서 "펑" (멀수록 작게)
-  let audioCtx = null;
   function pop(distance) {
     try {
-      audioCtx = audioCtx ?? new (window.AudioContext || window.webkitAudioContext)();
-      const ctx = audioCtx, now = ctx.currentTime, len = Math.floor(ctx.sampleRate * 0.6);
+      const ctx = G.getAudio(), now = ctx.currentTime, len = Math.floor(ctx.sampleRate * 0.6);
       const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
       const d = buffer.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = (rand() * 2 - 1) * Math.pow(1 - i / len, 4);
@@ -222,7 +209,7 @@
     }
     if (pb?.pitcher) pb.pitcher.visible = on;
     if (pb?.batter) pb.batter.visible = on;
-    // 디버그 우승 버튼도 경기 중 루 점유 상태를 잃지 않고 주자들을 숨겼다가 복구한다.
+    // 경기 중 루 점유 상태를 잃지 않고 주자들을 숨겼다가 복구한다.
     if (!on) {
       runnerVisibility ??= (R?.runnerNodes ?? []).map((node) => [node, node.visible]);
       for (const [node] of runnerVisibility) node.visible = false;
@@ -236,7 +223,7 @@
     const team = G.TEAMS[teamKey];
     if (!team) return;
     if (lastTeamKey !== teamKey) {
-      for (const p of players) F.wearTeam(p, team);
+      for (const p of players) P.wearTeam(p, team);
       lastTeamKey = teamKey;
     }
     for (const p of players) resetChampion(p);
@@ -264,7 +251,7 @@
   // ------------------------------------------------------------------
   function update(timeSec) {
     if (!active) return;
-    if (!Number.isFinite(timeSec)) timeSec = performance.now() / 1000;
+    if (!Number.isFinite(timeSec)) timeSec = nowSec();
     const dt = lastTime == null ? 0 : Math.min(0.1, Math.max(0, timeSec - lastTime));
     lastTime = timeSec;
     startedAt ??= timeSec;
@@ -276,7 +263,7 @@
       if (p.age >= p.life) { p.node.visible = false; continue; }
       p.vel[1] -= GRAVITY * dt;
       for (let i = 0; i < 3; i++) p.vel[i] *= 1 - 0.6 * dt; // 공기 저항
-      p.node.position = p.node.position.map((v, i) => v + p.vel[i] * dt);
+      for (let i = 0; i < 3; i++) p.node.position[i] += p.vel[i] * dt;
       p.node.opacity = 1 - p.age / p.life;
     }
 

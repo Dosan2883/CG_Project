@@ -137,8 +137,8 @@ color = mix(color, fogColor, fogAmount)
   <script src="models/stadium_camera/camera.js"></script>
   ```
 - 버튼은 역할 1 스크립트가 `.controls .control-group`에 직접 추가합니다 (시점 3~6, 버튼 11, 시간 슬라이더, 시점 초기화).
-- 역할 1이 내보내는 함수: `setTimeOfDay(시간)`, `getTimeOfDay()`, `setDayNight('day'|'night')`, `toggleDayNight()`, `setCameraPreset('pitcher'|'batter'|'overview'|'top')`, `resetCamera()`, `STADIUM_INFO`, `SUN`.
-- 역할 1 카메라가 쓰는 키: **W A S D Q E Space 방향키 Shift R**. 게임 조작에 같은 키를 쓰면 알려 주세요.
+- 역할 1의 공개 API: `setTimeOfDay(시간)`, `getTimeOfDay()`, `isNight()`, `lampPositions()`, `setCameraPreset(프리셋)`, `STADIUM_INFO`. 전광판 화면 중심과 크기는 `STADIUM_INFO.board`로 공유합니다.
+- 카메라 이동 키: **W A S D E C 방향키 Shift**. 숫자키는 **1~6 프리셋, 7 자동, 8 추적, 9 자유, 0 고정**이며, 게임 입력은 **Q 투구, Enter 투구 요청, F 스윙**입니다.
 
 ## 렌더링 성능 최적화
 
@@ -153,3 +153,11 @@ color = mix(color, fogColor, fogAmount)
 - UI 오버레이 배치는 매 프레임 호출 대신 초기화·resize·scroll·Canvas ResizeObserver 이벤트에서 갱신합니다.
 
 앞선 사용자 방침에 따라 테스트·빌드·브라우저 실행·프로파일링은 수행하지 않았습니다. 계획에 기재된 절감 수치를 이번 수정의 실측 결과로 간주하지 않습니다.
+
+## 미사용 코드 및 공통 유틸 정리
+
+- `matrix.js`의 `clamp`, `smoothstep`, `addVec3`, `subVec3`, `scaleVec3`, `DEG`, `nowSec`를 모델과 게임에서 공유합니다. 기존 템플릿 API인 `scaling`과 `findNodeById`는 유지합니다.
+- `primitives.js`의 `quad`는 로컬 XY 평면의 단위 사각형입니다. 전광판·빛 번짐·인물 로고가 같은 도형을 사용하고, 글자 아틀라스만 별도의 UV를 지정합니다.
+- `texture_utils.js`의 `window.TEXTURE_UTILS.tintTexture(path, color)`가 이미지와 팀별 틴트 Canvas를 캐시합니다. 이 스크립트는 모델 스크립트보다 먼저 로드합니다.
+- 게임·인트로·카메라·시간 컨트롤의 정적 스타일은 `common/style.css`에서 관리합니다. 개발용 디버그 패널은 실행 경로에서 제거했습니다.
+- 선택 항목인 프레임 훅 전환, 인체 모듈 전체 통합, 인물 행렬 스크래치 전환은 보류했습니다.

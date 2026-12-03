@@ -50,19 +50,17 @@
   const ATLAS = { white: makeAtlas('#ffffff'), yellow: makeAtlas('#ffd84a'), sky: makeAtlas('#9ecbff') };
 
   // 글자마다 사각형 메시: 텍스처 좌표의 u를 그 글자 칸(i/N ~ (i+1)/N)만 쓰게 함
+  const quad = window.getPrimitives().quad;
   const GLYPH_MESH = Object.fromEntries(GLYPHS.map((g, i) => {
     const pad = 0.5 / canvasWidth(); // 옆 글자가 번져 보이지 않게 반 픽셀 안쪽
     const u0 = i / GLYPHS.length + pad, u1 = (i + 1) / GLYPHS.length - pad;
     return [g, {
-      positions: new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]),
-      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      ...quad,
       texCoords: new Float32Array([u0, 0, u1, 0, u1, 1, u0, 1]),
-      indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
     }];
   }));
   function canvasWidth() { return CELL * GLYPHS.length; }
 
-  const QUAD = G.QUAD; // UV 0~1 사각형 (effects.js)
   const GLYPH_SIZE = H * 0.17;
   function glyphNode(id, u, v, atlas = 'white', size = GLYPH_SIZE) {
     return {
@@ -154,14 +152,14 @@
   // 4) 노드 만들기
   // ------------------------------------------------------------------
   const background = {
-    id: 'score_bg', primitive: QUAD, position: at(0.5, 0.5, 0.03), meshScale: [W, H, 1],
+    id: 'score_bg', primitive: 'quad', position: at(0.5, 0.5, 0.03), meshScale: [W, H, 1],
     color: [11, 15, 28], emissive: true, fog: false, castShadow: false,
   };
   const emblemSize = H * 0.19;
   const emblems = {
-    away: { id: 'score_emblem_away', primitive: QUAD, position: at(COL.emblem, ROW.away, 0.08), meshScale: [emblemSize, emblemSize, 1],
+    away: { id: 'score_emblem_away', primitive: 'quad', position: at(COL.emblem, ROW.away, 0.08), meshScale: [emblemSize, emblemSize, 1],
       color: [0, 0, 0], blend: 'alpha', emissive: true, fog: false, castShadow: false },
-    home: { id: 'score_emblem_home', primitive: QUAD, position: at(COL.emblem, ROW.home, 0.08), meshScale: [emblemSize, emblemSize, 1],
+    home: { id: 'score_emblem_home', primitive: 'quad', position: at(COL.emblem, ROW.home, 0.08), meshScale: [emblemSize, emblemSize, 1],
       color: [0, 0, 0], blend: 'alpha', emissive: true, fog: false, castShadow: false },
   };
   const rows = {};
@@ -174,7 +172,7 @@
     };
   }
   const lamps = Object.fromEntries(['B', 'S', 'O'].map((k) => [k, LAMPS[k].at.map((u, i) => ({
-    id: `score_lamp_${k}${i}`, primitive: QUAD, position: at(u, ROW.bottom, 0.08), meshScale: [H * 0.1, H * 0.1, 1],
+    id: `score_lamp_${k}${i}`, primitive: 'quad', position: at(u, ROW.bottom, 0.08), meshScale: [H * 0.1, H * 0.1, 1],
     color: [0, 0, 0], texture: LAMP.off, blend: 'alpha', emissive: true, fog: false, castShadow: false,
   }))]));
   // 주자 표시: 다이아몬드 모양 사각형 3개 (45° 돌린 정사각형). 주자가 있으면 노랑, 없으면 어두운 회색
@@ -186,14 +184,14 @@
     [DIAMOND.u, DIAMOND.v + DIAMOND.dv / 2],              // 2루
     [DIAMOND.u - DIAMOND.du, DIAMOND.v - DIAMOND.dv / 2], // 3루
   ].map(([u, v], i) => ({
-    id: `score_base_${i + 1}`, primitive: QUAD, position: at(u, v, 0.08), rotation: [0, 0, Math.PI / 4],
+    id: `score_base_${i + 1}`, primitive: 'quad', position: at(u, v, 0.08), rotation: [0, 0, Math.PI / 4],
     meshScale: [H * 0.075, H * 0.075, 1], color: BASE_OFF, emissive: true, fog: false, castShadow: false,
   }));
 
   // 지금 회 표시: "3회초" (글자 3개) + 지금 칸 밑줄
   const inningText = [0.79, 0.85, 0.91].map((u, i) => glyphNode(`score_inning_${i}`, u, ROW.bottom, 'sky', H * 0.15));
   const nowBar = {
-    id: 'score_now_bar', primitive: QUAD, position: at(0, 0, 0.06), meshScale: [W * 0.06, H * 0.025, 1],
+    id: 'score_now_bar', primitive: 'quad', position: at(0, 0, 0.06), meshScale: [W * 0.06, H * 0.025, 1],
     color: [255, 210, 60], emissive: true, fog: false, castShadow: false, visible: false,
   };
 
@@ -221,8 +219,7 @@
   function updateScoreboard(state) {
     root.visible = Boolean(state.teams) && !state.choosing; // 팀을 고르기 전에는 원래 전광판
     if (!root.visible) return;
-    const away = state.order === 'offense' ? 'me' : 'cpu';
-    const home = away === 'me' ? 'cpu' : 'me';
+    const away = G.awayTeam(), home = G.homeTeam();
     const awayKey = state.teams[away], homeKey = state.teams[home];
 
     background.texture = makeBackground(awayKey, homeKey, away === 'me' ? 'away' : 'home'); // 같은 그림이면 같은 텍스처를 다시 씀

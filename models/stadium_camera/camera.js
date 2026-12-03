@@ -9,26 +9,24 @@
 // 공 따라가기(8)·멈춤(0)은 켜고 끄는 방식: 켜진 버튼은 파란색, 한 번 더 누르면 꺼짐
 //   예) 1 → 8: 투수 뒤 자리에서 시선만 공을 따라감 (1·8 파란색). 8을 끄면 투수 뒤 시점으로 돌아옴
 //   4·5 + 8: 공이 멀면 확대(시야각 축소), 가까워지면 점점 원래 시야각으로
-// batter·overview 시점은 game.js가 씀. 내보내기: setCameraPreset(key), resetCamera()
+// batter·overview 시점은 game.js가 씀. 내보내기: setCameraPreset(key)
 (function () {
   const { DEG, MOUND_DIST, FOUL, dir, fenceRadius, FAN_SEAT, onFrame } = window.STADIUM_PARTS;
 
   const EYE_MIN_Y = 0.5;                     // 카메라 최소 높이 (땅 밑 방지)
   const FREE_SPEED = 20;                     // 자유 카메라 속도 (m/s), Shift = 3배
   const TURN_SPEED = 90;                     // 자유 카메라 방향키 회전 속도 (°/s)
-  const DEFAULT_PRESET = 'pitcher';          // 기본 시점 버튼을 끄면 돌아가는 시점 (투수 뒤, 버튼은 파란색 아님)
 
   window.ACTIVE_CAMERA = {
     eye: [0, 0, 0], target: [0, 0, 0], up: [0, 1, 0], fov: 60 * DEG, near: 0.5, far: 1500,
   };
   const cam = window.ACTIVE_CAMERA;
-  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
   // 카메라 상태: 기본 시점(preset 또는 free) + 공 따라가기 여부 + 멈춤 여부
   //   isDefault: 버튼을 꺼서 돌아온 기본 시점이면 true (그 시점 버튼을 파란색으로 표시하지 않음)
   //   locked: 사용자가 시점 버튼(1~6, 9)을 눌러 고정했으면 true → 게임의 시점 변경(setCameraPreset)을 무시
-  //   gameKey: 게임이 마지막으로 요청한 시점 (8 자동을 누르면 이 시점으로)
-  const state = { base: 'preset', presetKey: DEFAULT_PRESET, isDefault: true, following: false, frozen: false, pendingPreset: null,
+  //   gameKey: 게임이 마지막으로 요청한 시점 (7 자동을 누르면 이 시점으로)
+  const state = { base: 'preset', presetKey: 'overview', isDefault: true, following: false, frozen: false, pendingPreset: null,
     locked: false, gameKey: 'overview' };
 
   function setView(eye, target) {
@@ -145,7 +143,7 @@
     if (!ball || dt <= 0) return;
     const goal = ball.visible ? ball.position : (state.base === 'free' ? freeView() : orbitView()).target;
     const k = 1 - Math.exp(-(ball.visible ? 12 : 4) * dt);
-    setView(cam.eye, cam.target.map((t, i) => t + (goal[i] - t) * k));
+    setView(cam.eye, lerpVec3(cam.target, goal, k));
   }
 
   // 4·5 폴대 시점 + 8 공 따라가기: 공이 멀면 시야각(fov)을 좁혀 확대, 가까워지면 원래 시야각으로 돌아옴
@@ -230,7 +228,7 @@
     updateBaseView();
   }
 
-  onFrame((timeSec, dt) => {
+  onFrame((_, dt) => {
     if (state.frozen) return;
     if (state.base === 'free' && keys.size > 0) {
       const axis = (plus, minus) => (keys.has(plus) ? 1 : 0) - (keys.has(minus) ? 1 : 0);
@@ -248,7 +246,6 @@
   const canvas = document.getElementById('glCanvas');
   if (canvas) {
     let drag = null;
-    canvas.style.touchAction = 'none';
     canvas.addEventListener('pointerdown', (e) => {
       drag = { x: e.clientX, y: e.clientY };
       canvas.setPointerCapture(e.pointerId);
@@ -304,6 +301,5 @@
   window.restoreCameraView = () => {
     if (state.base === 'free') { cam.fov = 60 * DEG; updateBaseView(); } else applyPreset(state.presetKey, state.isDefault);
   };
-  window.resetCamera = () => applyPreset(DEFAULT_PRESET, true);
   applyPreset('overview', true); // 처음 화면은 경기장 전체
 })();

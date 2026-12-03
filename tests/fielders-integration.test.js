@@ -41,7 +41,7 @@ function setup({ game = false } = {}) {
   }, performance: { now: () => clock * 1000 }, console, setTimeout, clearTimeout });
   const load = (file) => vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), context, { filename: file });
   const ordered = scripts();
-  for (const file of ['common/matrix.js', 'common/provided_sphere_data.js', 'common/primitives.js',
+  for (const file of ['common/matrix.js', 'common/provided_sphere_data.js', 'common/primitives.js', 'common/texture_utils.js',
     ...ordered.filter((file) => modules.includes(file))]) load(file);
   if (game) for (const file of ordered.filter((file) => ['models/game/rules.js',
     'models/game/uniforms.js', 'models/game/celebration.js'].includes(file))) load(file);
@@ -61,7 +61,7 @@ test('main entry replaces the legacy fielders script with the modules in depende
 test('live FIELDERS facade registers one articulated defense and keeps the public interface', () => {
   const { window, F, priorRoot } = setup();
   assert.ok(F);
-  for (const method of ['makePerson', 'wearTeam', 'setTeam', 'setTeamColor', 'catchAt', 'resetMitt',
+  for (const method of ['wearTeam', 'setTeam', 'setTeamColor', 'catchAt', 'resetMitt',
     'callStrike', 'chaseBall', 'resetFielders']) assert.equal(typeof F[method], 'function', method);
   assert.equal(F.fielders.length, 7);
   assert.equal(F.baseUmpires.length, 3);

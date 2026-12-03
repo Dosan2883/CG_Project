@@ -1,13 +1,9 @@
 'use strict';
 
-// 3~4단계: 야수 모델과 관절 모션. 씬 등록/FIELDERS 연결은 통합 진입점의 역할이다.
+// 야수 모델과 관절 모션. 씬 등록/FIELDERS 연결은 index.js가 담당한다.
 (function () {
   const parts = window.FIELDER_PARTS;
   const { DEG, makeHumanoid, makeGlove, snapshotPose, restorePose, groundFeet } = parts;
-  const nowSec = () => performance.now() / 1000;
-  const clamp01 = (n) => Math.min(1, Math.max(0, n));
-  const ease = (n) => { const t = clamp01(n); return t * t * (3 - 2 * t); };
-  const mix = (a, b, t) => a + (b - a) * t;
   const faceHome = (p) => Math.atan2(p[0], p[2]);
   const dirAt = (angle, radius) => [Math.sin(angle * DEG) * radius, 0, -Math.cos(angle * DEG) * radius];
 
@@ -72,8 +68,6 @@
     for (const fielder of fielders) parts.wearTeam(fielder.node, team);
   }
 
-  function setTeamColor(color) { setTeam({ color }); }
-
   function resetFielders() {
     chase = null;
     for (const fielder of fielders) {
@@ -121,7 +115,6 @@
   }
 
   function finishPose(fielder, weight, reached) {
-    const j = fielder.node.joints;
     const targets = reached ? {
       torso: [0.16, -0.08, 0], neck: [-0.12, 0.08, 0],
       shoulderL: [-1.38, -0.15, -0.12], elbowL: [-0.38, 0, 0], handL: [0.55, 0.20, 0],
@@ -135,9 +128,7 @@
       hipL: [-0.10, 0.10, 0.10], hipR: [-0.10, -0.10, -0.10],
       kneeL: [0.20, 0, 0], kneeR: [0.20, 0, 0],
     };
-    for (const [key, rotation] of Object.entries(targets)) {
-      j[key].rotation = j[key].rotation.map((value, axis) => mix(value, rotation[axis], weight));
-    }
+    parts.blendPose(fielder.node, targets, weight);
     groundFeet(fielder.node);
   }
 
@@ -149,10 +140,10 @@
     if (!chase) return;
     const { fielder, from, to, start, duration, reach } = chase;
     const elapsed = Math.max(0, now - start);
-    const t = duration > 0 ? clamp01(elapsed / duration) : 1;
-    const approach = ease((t - 0.82) / 0.18);
+    const t = duration > 0 ? clamp(elapsed / duration) : 1;
+    const approach = smoothstep((t - 0.82) / 0.18);
     const progress = travelProgress(t) * (reach ? 1 : 0.55);
-    fielder.node.position = [mix(from[0], to[0], progress), 0, mix(from[2], to[2], progress)];
+    fielder.node.position = lerpVec3(from, to, progress);
     if (Math.hypot(to[0] - from[0], to[2] - from[2]) > 0.0001) {
       fielder.node.rotation[1] = Math.atan2(-(to[0] - from[0]), -(to[2] - from[2]));
     }
@@ -161,5 +152,5 @@
     // t=1에서는 시간에 따라 흔들리지 않는 포구/실패 포즈를 계속 유지한다.
   }
 
-  window.FIELDER_DEFENSE = { fielders, makeFielder, setTeam, setTeamColor, chaseBall, resetFielders, update };
+  window.FIELDER_DEFENSE = { fielders, makeFielder, setTeam, chaseBall, resetFielders, update };
 })();

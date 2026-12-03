@@ -22,13 +22,6 @@
   let idleSince = 0, batterIdleSince = 0;
   let batterPrep = null;
 
-  const nowSec = () => performance.now() / 1000;
-  const clamp = (n, min = 0, max = 1) => Math.min(max, Math.max(min, n));
-  const ease = (t) => { const n = clamp(t); return n * n * (3 - 2 * n); };
-  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-  const scale = (a, s) => a.map((v) => v * s);
-
   function orientation(node) {
     const [rx, ry, rz] = node.rotation ?? [0, 0, 0];
     let matrix = identity();
@@ -77,18 +70,18 @@
   // 뼈 길이를 유지한 채 어깨/팔꿈치 또는 고관절/무릎을 목표점에 맞춘다.
   // bend는 팔꿈치나 무릎이 굽는 방향이고, 반환값은 마지막 관절의 부모 기준 회전이다.
   function placeLimb(upper, lower, end, target, bend) {
-    const offset = sub(target, upper.position);
+    const offset = subVec3(target, upper.position);
     const rawDistance = Math.hypot(...offset);
     const axis = rawDistance > 0.0001 ? normalize(offset) : [0, -1, 0];
     const a = -lower.position[1], b = -end.position[1];
     const distance = clamp(rawDistance, Math.abs(a - b) + 0.0001, a + b - 0.0001);
     const along = (a * a - b * b + distance * distance) / (2 * distance);
-    let pole = sub(bend, scale(axis, dot(bend, axis)));
+    let pole = subVec3(bend, scaleVec3(axis, dot(bend, axis)));
     if (Math.hypot(...pole) < 0.0001) pole = cross(axis, Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]);
-    const elbow = add(scale(axis, along), scale(normalize(pole), Math.sqrt(Math.max(0, a * a - along * along))));
+    const elbow = addVec3(scaleVec3(axis, along), scaleVec3(normalize(pole), Math.sqrt(Math.max(0, a * a - along * along))));
     upper.rotation = aimDown(normalize(elbow));
     const upperRotation = orientation(upper);
-    const lowerDirection = normalize(sub(scale(axis, distance), elbow));
+    const lowerDirection = normalize(subVec3(scaleVec3(axis, distance), elbow));
     lower.rotation = aimDown(inverseDirection(upperRotation, lowerDirection));
     return multiply(upperRotation, orientation(lower));
   }
@@ -107,7 +100,7 @@
       const desired = orientation({ rotation: footRot });
       const kneeBend = pose[`kneeBend${side}`] ?? kneeDirection(footRot[1]);
       const leg = placeLimb(j[`hip${side}`], j[`knee${side}`], j[`shoe${side}`],
-        inverseDirection(pelvisMatrix, sub(foot, pelvisOrigin)), inverseDirection(pelvisMatrix, kneeBend));
+        inverseDirection(pelvisMatrix, subVec3(foot, pelvisOrigin)), inverseDirection(pelvisMatrix, kneeBend));
       j[`shoe${side}`].rotation = relativeRotation(multiply(pelvisMatrix, leg), desired);
     }
     let rightArm;
@@ -121,7 +114,7 @@
     }
     placeLimb(j.shoulderL, j.elbowL, j.handL, pose.handLLocal, pose.bendL);
     if (pose.batAxisLocal) {
-      j.batPivot.rotation = aimDown(inverseDirection(rightArm, scale(pose.batAxisLocal, -1)));
+      j.batPivot.rotation = aimDown(inverseDirection(rightArm, scaleVec3(pose.batAxisLocal, -1)));
     }
     if (pose.handRotR) j.handR.rotation = pose.handRotR;
     if (pose.gloveRot) j.glove.rotation = pose.gloveRot;
@@ -206,15 +199,15 @@
   function idlePose(time) {
     const elapsed = Math.max(0, time - idleSince);
     const phase = elapsed * Math.PI * 2 / 3.2;
-    const breath = Math.sin(phase) * ease(elapsed / 0.32);
-    const sway = Math.sin(phase + Math.PI / 4) * ease(elapsed / 0.32);
+    const breath = Math.sin(phase) * smoothstep(elapsed / 0.32);
+    const sway = Math.sin(phase + Math.PI / 4) * smoothstep(elapsed / 0.32);
     const hands = [0.009 * sway, 0.008 * breath, 0.004 * breath];
     return {
       ...pitchSet, torsoLift: 0.008 * breath,
-      torso: add(pitchSet.torso, [0.014 * breath, 0.014 * sway, 0.009 * sway]),
-      shoulderR: add(pitchSet.shoulderR, [0.014 * breath, 0.018 * sway, -0.010 * breath]),
+      torso: addVec3(pitchSet.torso, [0.014 * breath, 0.014 * sway, 0.009 * sway]),
+      shoulderR: addVec3(pitchSet.shoulderR, [0.014 * breath, 0.018 * sway, -0.010 * breath]),
       elbowRFlex: pitchSet.elbowRFlex - 0.012 * breath,
-      handLLocal: add(pitchSet.handLLocal, hands),
+      handLLocal: addVec3(pitchSet.handLLocal, hands),
     };
   }
 
@@ -286,7 +279,7 @@
       const step = (side, delay) => {
         const t = clamp((progress - delay) / 0.66);
         const foot = `foot${side}`, rotation = `footRot${side}`;
-        const motion = ease(t);
+        const motion = smoothstep(t);
         pose[foot] = lerpVec3(a[foot], b[foot], motion);
         pose[foot][1] += 0.105 * Math.sin(Math.PI * t) ** 2;
         pose[rotation] = lerpVec3(a[rotation], b[rotation], motion);
@@ -303,13 +296,13 @@
     const flat = rotationY(rotation[1]);
     // models.js 발바닥 박스의 치수. 피치가 바뀌어도 발끝/뒤꿈치 접점을 유지한다.
     const pivot = [0, -0.039, rotation[0] >= 0 ? 0.1665 : -0.0705];
-    const offset = sub(direction(flat, pivot), direction(matrix, pivot));
+    const offset = subVec3(direction(flat, pivot), direction(matrix, pivot));
     const lowest = -0.025 * matrix[5] + 0.048 * matrix[9]
       - 0.067 * Math.abs(matrix[1]) - 0.014 * Math.abs(matrix[5]) - 0.1185 * Math.abs(matrix[9]);
     return [foot[0] + offset[0], Math.max(0, foot[1]) + groundY - lowest, foot[2] + offset[2]];
   }
 
-  function applyGaze({ neck, head }, chestMatrix, target, neckYawLimit = Math.PI, headYawLimit = Math.PI) {
+  function applyGaze({ neck, head }, chestMatrix, target, neckYawLimit, headYawLimit) {
     const [x, y, z] = inverseDirection(chestMatrix, target);
     const neckYaw = clamp(Math.atan2(x, z), -neckYawLimit, neckYawLimit);
     neck.rotation = [-Math.atan2(y, Math.hypot(x, z)) * 0.55, neckYaw * 0.55, 0];
@@ -339,7 +332,7 @@
     let matrix = multiply(jointMatrix(pitcher), chest);
     for (const joint of [shoulderR, elbowR, handR]) matrix = multiply(matrix, jointMatrix(joint));
     // 손바닥 중심에서 홈 방향으로 공 반지름만큼 띄운다. 투구 코스와 무관한 접점이다.
-    return add(matrix.subarray(12, 15), direction(orientation(pitcher), [0, 0, ball.meshScale]));
+    return addVec3(matrix.subarray(12, 15), direction(orientation(pitcher), [0, 0, ball.meshScale]));
   }
 
   function preparePitch(duration, start = nowSec()) {
@@ -446,7 +439,7 @@
     gaze: [0.95, 0.18, 0.15],
   };
   const batSpline = {
-    monotone: new Set(['gaze', 'handRLocal', 'bendL', 'bendR', 'kneeBendL']),
+    monotone: new Set(['gaze', 'handRLocal', 'kneeBendL']),
     offsets: { pelvis: 0.6, pelvisRot: 2.2, footRotL: 1.2, kneeBendL: 1.2, footRotR: 1.5, torso: -0.6, handRLocal: -1.4, batAxisLocal: -1.6 },
     // 임팩트 양쪽의 손과 배트에 같은 접선을 적용한다.
     contactVel: { batAxisLocal: [14.0, -1.5, 12.0], handRLocal: [2.4, 0.2, 2.2] },
@@ -464,9 +457,9 @@
     const chest = multiply(jointMatrix({ position: pose.pelvis, rotation: pose.pelvisRot }),
       jointMatrix({ position: batterJoints.torso.position, rotation: pose.torso }));
     // 같은 흉부 좌표계에서 타점으로부터 스위트스팟 거리만큼 역산한다.
-    const targetLocal = inverseDirection(chest, sub(target, chest.subarray(12, 15)));
-    pose.batAxisLocal = normalize(sub(targetLocal, [-0.14, 0.24, 0.31]));
-    pose.handRLocal = sub(targetLocal, scale(pose.batAxisLocal, SWEET_SPOT));
+    const targetLocal = inverseDirection(chest, subVec3(target, chest.subarray(12, 15)));
+    pose.batAxisLocal = normalize(subVec3(targetLocal, [-0.14, 0.24, 0.31]));
+    pose.handRLocal = subVec3(targetLocal, scaleVec3(pose.batAxisLocal, SWEET_SPOT));
     return pose;
   }
 
@@ -483,7 +476,7 @@
   function applyBatter(pose) {
     const batAxisLocal = normalize(pose.batAxisLocal);
     const chest = applyBody(batterJoints, {
-      ...pose, batAxisLocal, handLLocal: sub(pose.handRLocal, scale(batAxisLocal, SECOND_GRIP)),
+      ...pose, batAxisLocal, handLLocal: subVec3(pose.handRLocal, scaleVec3(batAxisLocal, SECOND_GRIP)),
       footL: groundedFoot(pose.footL, pose.footRotL, -0.03),
       footR: groundedFoot(pose.footR, pose.footRotR, -0.03),
     });
@@ -494,18 +487,18 @@
   function batterIdlePose(time, since = batterIdleSince) {
     const elapsed = Math.max(0, time - since);
     const phase = elapsed * Math.PI * 2 / 3.2;
-    const breath = Math.sin(phase) * ease(elapsed / 0.32);
-    const waggle = Math.sin(2 * phase) * ease(elapsed / 0.32);
+    const breath = Math.sin(phase) * smoothstep(elapsed / 0.32);
+    const waggle = Math.sin(2 * phase) * smoothstep(elapsed / 0.32);
     return {
-      ...batStance, pelvis: add(batStance.pelvis, [0, 0.004 * breath, 0]),
-      torso: add(batStance.torso, [0.012 * breath, 0.008 * waggle, 0]),
-      handRLocal: add(batStance.handRLocal, [0.006 * waggle, 0.008 * breath, 0.004 * waggle]),
-      batAxisLocal: add(batStance.batAxisLocal, [0.035 * waggle, 0, 0.025 * waggle]),
+      ...batStance, pelvis: addVec3(batStance.pelvis, [0, 0.004 * breath, 0]),
+      torso: addVec3(batStance.torso, [0.012 * breath, 0.008 * waggle, 0]),
+      handRLocal: addVec3(batStance.handRLocal, [0.006 * waggle, 0.008 * breath, 0.004 * waggle]),
+      batAxisLocal: addVec3(batStance.batAxisLocal, [0.035 * waggle, 0, 0.025 * waggle]),
     };
   }
 
   function blendBatterPose(a, b, progress) {
-    const weight = ease(progress);
+    const weight = smoothstep(progress);
     return Object.fromEntries(Object.keys(a).map((key) => [key, lerpVec3(a[key], b[key], weight)]));
   }
 
@@ -548,7 +541,7 @@
       const kick = blendBatterPose(batLoad, batKick, lead / BAT_FULL_KICK_MIN_LEAD);
       track.push([-lead, currentBatterPose], [kickAt, kick], [plantAt, batPlant], [lagAt, batLag]);
     }
-    const target = inverseDirection(orientation(batter), sub(targetPos, batter.position));
+    const target = inverseDirection(orientation(batter), subVec3(targetPos, batter.position));
     const impact = makeImpactPose(target);
     track.push([0, impact], [BAT_EXTEND_AT, makeExtendPose(impact)], [0.26, batFollow],
       [BAT_HOLD_END, batFollow], [BAT_RECOVERY_END, batStance]);
@@ -586,7 +579,7 @@
     updateBatter(timeSec);
   };
   Object.assign(pb, {
-    preparePitch, triggerPitch, finishPitch, isPitching: () => Boolean(flight),
+    preparePitch, triggerPitch, finishPitch,
     pitchDuration: PITCH_DURATION, startSwing, resetPose, swingLead: SWING_LEAD,
   });
 })();

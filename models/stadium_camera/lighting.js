@@ -1,7 +1,7 @@
 'use strict';
 
 // [역할 1] 시간대 조명
-// 5시~23시 시간에 따라 태양 위치·하늘색·빛 색·경기장 조명을 바꾸고, 시간 슬라이더와 버튼 11을 만듭니다.
+// 5시~23시 시간에 따라 태양 위치·하늘색·빛 색·경기장 조명을 바꾸고, 시간 슬라이더와 낮·밤 버튼을 만듭니다.
 // 파일끼리 공유하는 값은 window.STADIUM_PARTS 한 곳에 모읍니다. (다른 팀원 코드와 이름 충돌 방지)
 (function () {
   const { DEG, glowNodes, towerLightPositions, roofLightPositions, roofFixtures, apartments, streetLightPositions = [], onFrame } = window.STADIUM_PARTS;
@@ -55,8 +55,8 @@
   function sampleTimeKeys(hour) {
     for (let i = 0; i < TIME_KEYS.length - 1; i++) {
       const a = TIME_KEYS[i], b = TIME_KEYS[i + 1];
-      if (hour <= b.hour) {
-        const t = Math.max(0, (hour - a.hour) / (b.hour - a.hour));
+      if (hour <= b.hour || i === TIME_KEYS.length - 2) {
+        const t = clamp((hour - a.hour) / (b.hour - a.hour));
         return {
           sky: lerpVec3(a.sky, b.sky, t),
           ambient: a.ambient + (b.ambient - a.ambient) * t,
@@ -64,7 +64,6 @@
         };
       }
     }
-    return TIME_KEYS[TIME_KEYS.length - 1];
   }
 
   // 시간별 안개 밀도 (클수록 짙음). 노을·새벽에 조금 더 짙게. 사이 시간은 선형 보간
@@ -82,9 +81,10 @@
   function fogDensityAt(hour) {
     for (let i = 0; i < FOG_KEYS.length - 1; i++) {
       const a = FOG_KEYS[i], b = FOG_KEYS[i + 1];
-      if (hour <= b.hour) return a.density + (b.density - a.density) * Math.max(0, (hour - a.hour) / (b.hour - a.hour));
+      if (hour <= b.hour || i === FOG_KEYS.length - 2) {
+        return a.density + (b.density - a.density) * clamp((hour - a.hour) / (b.hour - a.hour));
+      }
     }
-    return FOG_KEYS[FOG_KEYS.length - 1].density;
   }
 
   // 경기장 조명 밝기 0~1: 새벽에는 해 뜨기 전에 꺼지고, 저녁 17.5시부터 19시까지 서서히 켜짐
@@ -101,7 +101,7 @@
   const SUN_RADIUS = 20;
   const sunNode = {
     id: 'sun',
-    primitive: 'sphere',            // 반지름 1인 구 → meshScale로 크기 조절
+    primitive: 'sphereMedium',      // 먼 태양은 경량 구로 표현
     position: sunPosition(12),
     meshScale: SUN_RADIUS,
     color: [255, 214, 90],
@@ -109,7 +109,6 @@
     fog: false,                     // 530m 밖이라 안개에 가려지지 않도록 제외
   };
   window.SCENE_MODELS.push(sunNode);
-  window.SUN = sunNode;
 
   const MIN_HOUR = 5, MAX_HOUR = 23;
   let currentHour = 12;
@@ -120,7 +119,7 @@
   const isNight = (hour) => stadiumLightLevel(hour) >= 0.5;
 
   function setTimeOfDay(hour) {
-    currentHour = Math.min(MAX_HOUR, Math.max(MIN_HOUR, hour));
+    currentHour = clamp(hour, MIN_HOUR, MAX_HOUR);
     const keys = sampleTimeKeys(currentHour);
     const lampLevel = stadiumLightLevel(currentHour);
     const sunPos = sunPosition(currentHour);
@@ -151,8 +150,7 @@
     // 외야 너머 아파트: 주변광이 어두워질수록 밤 겹(불 켜진 창문)이 서서히 진해짐
     //   주변광 0.40(낮) → 0 , 0.07(밤) → 1, 사이는 smoothstep으로 부드럽게 (노을·새벽에 반쯤 섞임)
     if (apartments) {
-      const k = Math.min(1, Math.max(0, (0.40 - keys.ambient) / (0.40 - 0.07)));
-      apartments.night.opacity = k * k * (3 - 2 * k);
+      apartments.night.opacity = smoothstep((0.40 - keys.ambient) / (0.40 - 0.07));
       apartments.night.visible = apartments.night.opacity > 0.01;
     }
     // 빛 번짐 판: 경기장 조명 밝기(lampLevel)만큼 진해짐
@@ -192,19 +190,11 @@
     return canvas;
   }
   const GLOW_TEXTURE = makeGlowTexture();
-  // 로컬 XY 평면의 한 변 1 사각형 (앞면 = +z)
-  const GLOW_MESH = {
-    positions: new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]),
-    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
-    texCoords: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
-    indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
-  };
-
   const glowSprites = [];
   function addGlow(id, position, size, strength) {
     const node = {
       id,
-      primitive: GLOW_MESH,
+      primitive: 'quad',
       position: [...position],
       rotation: [0, 0, 0],
       meshScale: size,
@@ -259,7 +249,7 @@
     const cam = window.ACTIVE_CAMERA;
     if (!cam || !glowSprites[0]?.node.visible) return;
     for (const { node } of glowSprites) {
-      if (node.primitive !== GLOW_MESH) continue;          // 바닥 불빛 판은 돌리지 않음
+      if (node.primitive !== 'quad') continue;            // 바닥 불빛 판은 돌리지 않음
       const dx = cam.eye[0] - node.position[0];
       const dy = cam.eye[1] - node.position[1];
       const dz = cam.eye[2] - node.position[2];
@@ -273,15 +263,15 @@
   // 다른 팀원이 쓸 수 있도록 내보내기
   window.setTimeOfDay = setTimeOfDay;
   window.getTimeOfDay = () => currentHour;
-  window.setDayNight = (mode) => setTimeOfDay(mode === 'night' ? 21 : 12);
-  window.toggleDayNight = () => setTimeOfDay(isNight(currentHour) ? 12 : 21);
+  window.isNight = () => isNight(currentHour);
+  window.lampPositions = () => stadiumLampPositions;
+  const toggleDayNight = () => setTimeOfDay(isNight(currentHour) ? 12 : 21);
 
-  // 시간 슬라이더 + 버튼 11 (index.html의 .control-group에 추가)
+  // 시간 슬라이더 + 낮·밤 버튼 (index.html의 .control-group에 추가)
   const controlGroup = document.querySelector('.controls .control-group');
   if (controlGroup) {
     const label = document.createElement('span');
     label.id = 'timeLabel';
-    label.style.cssText = 'align-self:center; margin:0 6px 6px 10px; font-variant-numeric:tabular-nums;';
 
     const slider = document.createElement('input');
     slider.type = 'range';
@@ -289,13 +279,12 @@
     slider.min = String(MIN_HOUR);
     slider.max = String(MAX_HOUR);
     slider.step = '0.1';
-    slider.style.cssText = 'align-self:center; width:220px; margin:0 6px 6px;';
     slider.addEventListener('input', () => setTimeOfDay(Number(slider.value)));
 
     const button = document.createElement('button');
     button.type = 'button';
     button.id = 'dayNightButton';
-    button.addEventListener('click', window.toggleDayNight);
+    button.addEventListener('click', toggleDayNight);
 
     controlGroup.append(button, label, slider);
   }

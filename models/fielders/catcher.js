@@ -1,11 +1,10 @@
 'use strict';
 
-// 계획 2·4단계: 포수 장비와 접지된 포구 모션. 씬 등록은 통합 단계에서 수행한다.
+// 포수 장비와 접지된 포구 모션. 씬 등록은 index.js가 담당한다.
 (function () {
   const P = window.FIELDER_PARTS;
   if (!P) throw new Error('catcher.js requires models/fielders/parts.js');
   const { DEG, clamp, smoothstep, add, part } = P;
-  const nowSec = () => performance.now() / 1000;
   const REST = [0, 0.85, 0.55];
   const LEATHER = [125, 78, 43];
   const CHEST_COLOR = P.tone([40, 100, 220], 0.88);
@@ -15,12 +14,6 @@
   const FABRIC = P.MATERIALS.chest;
   const LEG = P.MATERIALS.legguard;
   const NO_SHADOW = { castShadow: false };
-  const vecAdd = (a, b) => a.map((v, i) => v + b[i]);
-  const vecSub = (a, b) => a.map((v, i) => v - b[i]);
-  const vecScale = (a, n) => a.map((v) => v * n);
-  const vecDot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0);
-  const unit = (a) => { const n = Math.hypot(...a); return n > 1e-8 ? vecScale(a, 1 / n) : [0, -1, 0]; };
-  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
   function meshBuilder() {
     const positions = [], normals = [], texCoords = [], indices = [];
@@ -59,24 +52,8 @@
 
   // 모든 케이지 봉을 하나의 메쉬로 합쳐 그림자 패스와 드로 콜을 줄인다.
   function cageMesh() {
-    const m = meshBuilder();
-    function tube(a, b, radius = 0.008) {
-      const axis = unit(vecSub(b, a));
-      const tangent = unit(cross(axis, Math.abs(axis[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
-      const bitangent = cross(axis, tangent), start = m.positions.length / 3, sides = 8;
-      for (let end = 0; end < 2; end++) {
-        for (let i = 0; i <= sides; i++) {
-          const angle = i / sides * Math.PI * 2;
-          const n = vecAdd(vecScale(tangent, Math.cos(angle)), vecScale(bitangent, Math.sin(angle)));
-          m.vertex(vecAdd(end ? b : a, vecScale(n, radius)), n, [i / sides, end]);
-          if (end && i < sides) {
-            const k = start + i, q = k + sides + 1;
-            m.indices.push(k, k + 1, q, k + 1, q + 1, q);
-          }
-        }
-      }
-    }
-    function polyline(points, radius) { for (let i = 1; i < points.length; i++) tube(points[i - 1], points[i], radius); }
+    const lines = [];
+    const polyline = (points, radius = .008) => lines.push({ points, radius });
     const rim = [];
     for (let i = 0; i <= 32; i++) {
       const a = i / 32 * Math.PI * 2;
@@ -96,7 +73,7 @@
         return [x, y, 0.166 + 0.059 * Math.sin(i / 12 * Math.PI)];
       }));
     }
-    return m.finish();
+    return P.wireMesh(lines);
   }
 
   function chestMesh() {
@@ -114,7 +91,7 @@
       rows.forEach(([y, width], row) => {
         for (let col = 0; col <= columns; col++) {
           const x = -width + 2 * width * col / columns;
-          const normal = vecScale(unit([0.09 * x / (0.225 * 0.225), 0, 1]), sign);
+          const normal = scaleVec3(normalize([0.09 * x / (0.225 * 0.225), 0, 1]), sign);
           m.vertex([x, y, z - bend(x)], normal, [x / 0.45 + 0.5, y / 0.49 + 0.5]);
           if (row && col < columns) {
             const b = start + row * (columns + 1) + col, a = b - columns - 1;
@@ -127,7 +104,7 @@
     const edge = [[-0.14, 0.245], [0.14, 0.245], [0.225, 0.125], [0.207, -0.145],
       [0.14, -0.245], [-0.14, -0.245], [-0.207, -0.145], [-0.225, 0.125]];
     edge.forEach(([x, y], i) => {
-      const [nx, ny] = edge[(i + 1) % edge.length], n = unit([y - ny, nx - x, 0]);
+      const [nx, ny] = edge[(i + 1) % edge.length], n = normalize([y - ny, nx - x, 0]);
       for (let step = 0; step < 8; step++) {
         const a = [x + (nx - x) * step / 8, y + (ny - y) * step / 8];
         const b = [x + (nx - x) * (step + 1) / 8, y + (ny - y) * (step + 1) / 8];
@@ -148,7 +125,7 @@
       for (let row = 0; row < 2; row++) {
         for (let i = 0; i <= segments; i++) {
           const a = i / segments * Math.PI, n = [Math.cos(a), 0, Math.sin(a)];
-          m.vertex([n[0] * radius, row - 0.5, n[2] * radius], vecScale(n, sign), [i / segments, row]);
+          m.vertex([n[0] * radius, row - 0.5, n[2] * radius], scaleVec3(n, sign), [i / segments, row]);
           if (row && i < segments) {
             const b = start + i, t = b + segments + 1;
             if (sign > 0) m.indices.push(b, t, b + 1, t, t + 1, b + 1);
@@ -166,7 +143,7 @@
       const a = row / around * Math.PI * 2;
       for (let col = 0; col <= tube; col++) {
         const b = col / tube * Math.PI * 2, r = 0.025 * Math.cos(b);
-        const n = unit([Math.cos(a) * Math.cos(b), Math.sin(a) * Math.cos(b), Math.sin(b)]);
+        const n = normalize([Math.cos(a) * Math.cos(b), Math.sin(a) * Math.cos(b), Math.sin(b)]);
         m.vertex([(0.135 + r) * Math.cos(a), (0.145 + r) * Math.sin(a), 0.022 + 0.033 * Math.sin(b)], n,
           [row / around, col / tube]);
         if (row && col < tube) {
@@ -185,7 +162,7 @@
       const radius = ring / rings, start = m.positions.length / 3;
       for (let i = 0; i <= slices; i++) {
         const a = i / slices * Math.PI * 2, x = rx * radius * Math.cos(a), y = ry * radius * Math.sin(a);
-        const n = unit([-2 * depth * x / (rx * rx), -2 * depth * y / (ry * ry), 1]);
+        const n = normalize([-2 * depth * x / (rx * rx), -2 * depth * y / (ry * ry), 1]);
         m.vertex([x, y, 0.012 + depth * radius * radius], n, [x / (2 * rx) + 0.5, y / (2 * ry) + 0.5]);
         if (i < slices) {
           if (ring === 1) m.indices.push(center, start + i, start + i + 1);
@@ -216,11 +193,9 @@
   const person = P.makeHumanoid('catcher', [0, 0, 1.15], { logo: false, cap: false, detail: 'high' });
   const j = person.joints;
   const gear = person.outfit.gear;
-  const equipment = [];
   function equip(parent, id, primitive, position, meshScale, color, props = {}) {
     const item = part(parent, `catcher_${id}`, primitive, position, meshScale, color, props);
-    equipment.push(item);
-    if (props.tintPath || props.teamTint) gear.push(item);
+    if (props.tintPath) gear.push(item);
     return item;
   }
 
@@ -233,10 +208,10 @@
   }
   P.addEmblem(person, j.head, 'catcher_helmet_emblem', [0, 0.132, 0.146], 0.052);
   const mask = equip(j.head, 'mask_cage', CAGE_MESH, [0, 0, 0], 1, [35, 38, 44], METAL);
-  const throat = equip(j.head, 'throat_guard', 'box', [0, -0.195, 0.165], [0.11, 0.068, 0.018], [40, 45, 54],
+  equip(j.head, 'throat_guard', 'box', [0, -0.195, 0.165], [0.11, 0.068, 0.018], [40, 45, 54],
     { specular: 0.35, shininess: 24, castShadow: false, rotation: [-0.25, 0, 0] });
   const chestMaterial = { ...FABRIC, texture: 'textures/catcher_chest.png', tintPath: 'textures/catcher_chest.png', tintFactor: 0.88 };
-  const chest = equip(j.torso, 'chest_guard', CHEST_MESH, [0, 0.255, 0.145], 1, CHEST_COLOR, chestMaterial);
+  equip(j.torso, 'chest_guard', CHEST_MESH, [0, 0.255, 0.145], 1, CHEST_COLOR, chestMaterial);
   for (const side of ['L', 'R']) {
     equip(j[`shoulder${side}`], `shoulder_guard_${side}`, SHOULDER_MESH, [0, -0.025, 0.012], [0.103, 0.058, 0.098], CHEST_COLOR,
       chestMaterial);
@@ -248,30 +223,24 @@
   equip(j.torso, 'back_buckle', 'box', [0, 0.26, -0.16], [0.063, 0.052, 0.024], [93, 98, 107], NO_SHADOW);
   P.addEmblem(person, j.torso, 'catcher_guard', [0, 0.335, 0.195], 0.085);
 
-  const legguards = [];
   const legMaterial = { ...LEG, texture: 'textures/catcher_legguard.png', tintPath: 'textures/catcher_legguard.png',
     tintChannel: 'cap', tintFactor: 0.92 };
   for (const side of ['L', 'R']) {
     const knee = j[`knee${side}`], shoe = j[`shoe${side}`];
-    const upper = equip(knee, `kneecap_upper_${side}`, LEG_PATCH[side].sphere, [0, 0.006, 0.037], [0.108, 0.1, 0.071], LEG_COLOR,
+    equip(knee, `kneecap_upper_${side}`, LEG_PATCH[side].sphere, [0, 0.006, 0.037], [0.108, 0.1, 0.071], LEG_COLOR,
       legMaterial);
-    const lower = equip(knee, `kneecap_lower_${side}`, LEG_PATCH[side].sphere, [0, -0.084, 0.05], [0.094, 0.071, 0.052], LEG_COLOR,
+    equip(knee, `kneecap_lower_${side}`, LEG_PATCH[side].sphere, [0, -0.084, 0.05], [0.094, 0.071, 0.052], LEG_COLOR,
       legMaterial);
-    const shin = equip(knee, `shin_guard_${side}`, SHIN_MESH[side], [0, -0.23, 0.01], [0.102, 0.29, 0.087], LEG_COLOR,
+    equip(knee, `shin_guard_${side}`, SHIN_MESH[side], [0, -0.23, 0.01], [0.102, 0.29, 0.087], LEG_COLOR,
       legMaterial);
     for (const sign of [-1, 1]) {
       equip(knee, `shin_wing_${side}_${sign}`, LEG_PATCH[side].box, [sign * 0.096, -0.23, 0.001], [0.025, 0.265, 0.055], LEG_COLOR,
         { ...legMaterial, rotation: [0, sign * 0.2, 0] });
     }
-    for (let i = 0; i < 3; i++) {
-      // 같은 무릎·재질의 세 끈을 한 번에 그리며 나머지 ID는 숨은 별칭으로 보존한다.
-      equip(knee, `calf_strap_${side}_${i}`, i === 0 ? CALF_STRAPS_MESH : 'box',
-        i === 0 ? [0, 0, 0] : [0, -0.115 - i * 0.095, -0.071],
-        i === 0 ? 1 : [0.174, 0.027, 0.022], [34, 38, 45], { ...NO_SHADOW, visible: i === 0 });
-    }
-    const foot = equip(shoe, `foot_plate_${side}`, LEG_PATCH[side].sphere, [0, 0.046, 0.074], [0.08, 0.023, 0.13], LEG_COLOR,
+    // 같은 무릎·재질의 세 끈을 하나의 메쉬로 그린다.
+    equip(knee, `calf_straps_${side}`, CALF_STRAPS_MESH, [0, 0, 0], 1, [34, 38, 45], NO_SHADOW);
+    equip(shoe, `foot_plate_${side}`, LEG_PATCH[side].sphere, [0, 0.046, 0.074], [0.08, 0.023, 0.13], LEG_COLOR,
       { ...legMaterial, castShadow: false });
-    legguards.push({ side, upper, lower, shin, foot });
   }
 
   // 포켓 중심을 손목에서 +z 4cm에 고정. 손목 방향과 팔 IK를 각각 푼다.
@@ -287,34 +256,10 @@
       { ...NO_SHADOW, ...mittMaterial, rotation: [0, 0, -0.7] });
   }
   const pocket = add(mitt, 'catcher_mitt_pocket', { position: [0, 0, 0.04], children: [] });
-  mitt.pocket = pocket;
 
   const standing = P.snapshotPose(person);
   let currentTarget = [...REST], motion = null, phase = 'ready';
   const lastAppliedTarget = [NaN, NaN, NaN];
-  function inverseDirection(matrix, vector) {
-    return [vecDot(Array.from(matrix.subarray(0, 3)), vector), vecDot(Array.from(matrix.subarray(4, 7)), vector),
-      vecDot(Array.from(matrix.subarray(8, 11)), vector)];
-  }
-  function aimDown([x, y, z]) { return [Math.atan2(-z, -y), 0, Math.asin(clamp(x, -1, 1))]; }
-  function orientation(node) {
-    const [rx, ry, rz] = node.rotation ?? [0, 0, 0];
-    return multiply(multiply(rotationY(ry), rotationX(rx)), rotationZ(rz));
-  }
-  function poseLeg(side, foot) {
-    const hip = j[`hip${side}`], knee = j[`knee${side}`], shoe = j[`shoe${side}`];
-    const anchor = vecAdd(j.pelvis.position, hip.position);
-    const offset = vecSub(foot, anchor), raw = Math.hypot(...offset), axis = unit(offset);
-    const a = -knee.position[1], b = -shoe.position[1];
-    const distance = clamp(raw, Math.abs(a - b) + 0.0001, a + b - 0.0001);
-    const along = (a * a - b * b + distance * distance) / (2 * distance);
-    const pole = unit(vecSub([0, 0, 1], vecScale(axis, axis[2])));
-    const joint = vecAdd(vecScale(axis, along), vecScale(pole, Math.sqrt(Math.max(0, a * a - along * along))));
-    hip.rotation = aimDown(unit(joint));
-    knee.rotation = aimDown(inverseDirection(orientation(hip), unit(vecSub(vecScale(axis, distance), joint))));
-    P.aimWorld(person, shoe, [0, Math.PI + (side === 'L' ? 0.2 : -0.2), 0]);
-  }
-
   function applyPose(target) {
     P.restorePose(person, standing);
     const low = clamp((0.85 - target[1]) / 0.57), high = clamp((target[1] - 0.85) / 0.57);
@@ -326,8 +271,8 @@
     j.torso.rotation = [(26 + low * 19) * DEG, turn, target[0] * 0.8];
     j.neck.rotation = [-j.torso.rotation[0] * 0.6,
       clamp(Math.atan2(-target[0], 0.65) - turn, -12 * DEG, 12 * DEG), -j.torso.rotation[2] * 0.45];
-    poseLeg('L', [0.28, 0.055, 0.035]);
-    poseLeg('R', [-0.28, 0.055, 0.035]);
+    P.solveLeg(person, 'L', [0.28, 0.055, 0.035]);
+    P.solveLeg(person, 'R', [-0.28, 0.055, 0.035]);
     // 신발 밑창을 지면에 맞춘 다음 월드 좌표의 포구 목표를 푼다.
     P.groundFeet(person);
     const handTarget = [target[0], target[1], target[2] + 0.04];
@@ -357,7 +302,7 @@
     if (motion) {
       const elapsed = Math.max(0, timeSec - motion.start);
       const t = clamp(elapsed / motion.duration);
-      currentTarget = mix(motion.from, motion.to, smoothstep(t));
+      currentTarget = lerpVec3(motion.from, motion.to, smoothstep(t));
       if (motion.kind === 'reset') {
         if (t >= 1) { motion = null; phase = 'ready'; }
       } else if (t >= 1) {
@@ -386,11 +331,10 @@
 
   resetPose();
   window.FIELDER_CATCHER = {
-    node: person, mitt, pocket, helmet, mask, throat, chest, legguards, equipment,
+    node: person, mitt, mask,
     catchAt, resetMitt, resetPose, update,
     setTeam: (team) => P.wearTeam(person, team),
     getPhase: () => phase,
-    getTarget: () => [...currentTarget],
     getPocketPosition: () => P.worldPoint(person, pocket),
   };
 })();

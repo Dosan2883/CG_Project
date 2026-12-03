@@ -2,9 +2,6 @@
 
 // 포수·야수·심판·주자 공통 파츠. 장면 등록은 각 통합 모듈에서 담당한다.
 (function () {
-  const DEG = Math.PI / 180;
-  const clamp = (n, min = 0, max = 1) => Math.min(max, Math.max(min, n));
-  const smoothstep = (t) => { const n = clamp(t); return n * n * (3 - 2 * n); };
   const { box, cylinder, sphere, sphereMedium = sphere, sphereLow = sphere, plane } = window.getPrimitives();
   const skin = [218, 164, 119], pants = [229, 224, 211], boots = [34, 40, 47];
   const MATERIALS = {
@@ -14,10 +11,7 @@
     legguard: { specular: .55, shininess: 38 }, mitt: { specular: .20, shininess: 16 },
   };
   const tone = (rgb, factor = 1) => rgb.map((value) => Math.round(clamp(value * factor, 0, 255)));
-  const sub = (a, b) => a.map((v, i) => v - b[i]);
-  const times = (a, k) => a.map((v) => v * k);
-  const plus = (a, b) => a.map((v, i) => v + b[i]);
-  const unit = (v) => Math.hypot(...v) > 1e-8 ? times(v, 1 / Math.hypot(...v)) : [0, -1, 0];
+  const unit = (v) => Math.hypot(...v) > 1e-8 ? normalize(v) : [0, -1, 0];
 
   const parents = new WeakMap();
   const indexedRoots = new WeakSet();
@@ -53,7 +47,7 @@
   function inverseDirection(m, v) {
     return [0, 4, 8].map((i) => dot(m.subarray(i, i + 3), v) / Math.max(1e-12, dot(m.subarray(i, i + 3), m.subarray(i, i + 3))));
   }
-  function inversePoint(m, p) { return inverseDirection(m, sub(p, Array.from(m.subarray(12, 15)))); }
+  function inversePoint(m, p) { return inverseDirection(m, subVec3(p, m.subarray(12, 15))); }
   function worldMatrix(person, target) {
     const chain = [];
     let current = target;
@@ -77,9 +71,9 @@
     return parents.get(target) ?? null;
   }
   function relativeRotation(parent, desired) {
-    const x = unit(inverseDirection(parent, Array.from(desired.subarray(0, 3))));
-    const y = unit(inverseDirection(parent, Array.from(desired.subarray(4, 7))));
-    const z = unit(inverseDirection(parent, Array.from(desired.subarray(8, 11))));
+    const x = unit(inverseDirection(parent, desired.subarray(0, 3)));
+    const y = unit(inverseDirection(parent, desired.subarray(4, 7)));
+    const z = unit(inverseDirection(parent, desired.subarray(8, 11)));
     return [Math.asin(clamp(-z[1], -1, 1)), Math.atan2(z[0], z[2]), Math.atan2(x[1], y[1])];
   }
   function aimWorld(person, node, rotation = [0, 0, 0]) {
@@ -89,22 +83,30 @@
   function aimDown([x, y, z]) {
     return [Math.atan2(-z, -y), 0, Math.asin(clamp(x, -1, 1))];
   }
+  function solveLimb(upper, lower, end, target, bend) {
+    const raw = Math.hypot(...target), axis = raw > 1e-8 ? scaleVec3(target, 1 / raw) : [0, -1, 0];
+    const a = -lower.position[1], b = -end.position[1];
+    const distance = clamp(raw, Math.abs(a - b) + 0.0001, a + b - 0.0001);
+    const along = (a * a - b * b + distance * distance) / (2 * distance);
+    let pole = subVec3(bend, scaleVec3(axis, dot(bend, axis)));
+    if (Math.hypot(...pole) < 1e-5) pole = cross(axis, Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]);
+    const elbow = addVec3(scaleVec3(axis, along), scaleVec3(unit(pole), Math.sqrt(Math.max(0, a * a - along * along))));
+    upper.rotation = aimDown(unit(elbow));
+    lower.rotation = aimDown(unit(inverseDirection(orientation(upper), subVec3(scaleVec3(axis, distance), elbow))));
+  }
   function solveArm(person, side, worldTarget) {
     const j = person.joints;
     const upper = j[`shoulder${side}`], lower = j[`elbow${side}`], hand = j[`hand${side}`];
-    const chest = worldMatrix(person, j.torso);
-    const target = sub(inversePoint(chest, worldTarget), upper.position);
-    const raw = Math.hypot(...target), axis = raw > 1e-8 ? times(target, 1 / raw) : [0, -1, 0];
-    const a = -lower.position[1], b = -hand.position[1];
-    const distance = clamp(raw, Math.abs(a - b) + 0.0001, a + b - 0.0001);
-    const along = (a * a - b * b + distance * distance) / (2 * distance);
-    const bend = [side === 'L' ? 1 : -1, -0.65, -0.25];
-    let pole = sub(bend, times(axis, dot(bend, axis)));
-    if (Math.hypot(...pole) < 1e-5) pole = cross(axis, Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]);
-    const elbow = plus(times(axis, along), times(unit(pole), Math.sqrt(Math.max(0, a * a - along * along))));
-    upper.rotation = aimDown(unit(elbow));
-    lower.rotation = aimDown(unit(inverseDirection(orientation(upper), sub(times(axis, distance), elbow))));
+    const target = subVec3(inversePoint(worldMatrix(person, j.torso), worldTarget), upper.position);
+    solveLimb(upper, lower, hand, target, [side === 'L' ? 1 : -1, -0.65, -0.25]);
     return worldPoint(person, hand);
+  }
+  function solveLeg(person, side, foot) {
+    const j = person.joints;
+    const hip = j[`hip${side}`], knee = j[`knee${side}`], shoe = j[`shoe${side}`];
+    const target = subVec3(foot, addVec3(j.pelvis.position, hip.position));
+    solveLimb(hip, knee, shoe, target, [0, 0, 1]);
+    aimWorld(person, shoe, [0, Math.PI + (side === 'L' ? .2 : -.2), 0]);
   }
 
   function atlasUV(uv, column, row) {
@@ -113,6 +115,32 @@
   function cropUV(mesh, [left, bottom, right, top]) {
     return { ...mesh, texCoords: new Float32Array(Array.from(mesh.texCoords, (value, i) =>
       i % 2 === 0 ? left + value * (right - left) : bottom + value * (top - bottom))) };
+  }
+  // 포수·주심 마스크의 서로 다른 철망 경로를 같은 원통 생성기로 조립한다.
+  function wireMesh(lines) {
+    const positions = [], normals = [], texCoords = [], indices = [];
+    for (const { points, radius = .007 } of lines) {
+      for (let segment = 1; segment < points.length; segment++) {
+        const a = points[segment - 1], b = points[segment];
+        const axis = normalize(subVec3(b, a));
+        const tangent = normalize(cross(axis, Math.abs(axis[1]) < .9 ? [0, 1, 0] : [1, 0, 0]));
+        const bitangent = cross(axis, tangent), start = positions.length / 3, sides = 8;
+        for (let end = 0; end < 2; end++) {
+          for (let i = 0; i <= sides; i++) {
+            const angle = i / sides * Math.PI * 2;
+            const normal = addVec3(scaleVec3(tangent, Math.cos(angle)), scaleVec3(bitangent, Math.sin(angle)));
+            positions.push(...addVec3(end ? b : a, scaleVec3(normal, radius)));
+            normals.push(...normal); texCoords.push(i / sides, end);
+            if (end && i < sides) {
+              const p = start + i, q = p + sides + 1;
+              indices.push(p, p + 1, q, p + 1, q + 1, q);
+            }
+          }
+        }
+      }
+    }
+    return { positions: new Float32Array(positions), normals: new Float32Array(normals),
+      texCoords: new Float32Array(texCoords), indices: new Uint16Array(indices) };
   }
   // 한 번 생성한 메쉬를 모든 선수에서 공유해 렌더러의 WeakMap VBO 캐시를 재사용한다.
   const torsoMesh = { ...box, texCoords: new Float32Array([[0, 1], [1, 1], [0, 0], [0, 0], [0, 0], [0, 0]]
@@ -149,15 +177,10 @@
     }
     return capMeshes.get(key);
   }
-  const DECAL = {
-    positions: new Float32Array([-.5, -.5, 0, .5, -.5, 0, .5, .5, 0, -.5, .5, 0]),
-    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
-    texCoords: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
-  };
   function addEmblem(person, parent, id, position, height, patchWidth = height * 1.18) {
-    const patch = part(parent, `${id}_patch`, DECAL, position, [patchWidth, height * 1.15, 1],
+    const patch = part(parent, `${id}_patch`, 'quad', position, [patchWidth, height * 1.15, 1],
       [236, 236, 232], { visible: false, castShadow: false });
-    const logo = part(parent, `${id}_logo`, DECAL, [position[0], position[1], position[2] + .001], [height, height, 1],
+    const logo = part(parent, `${id}_logo`, 'quad', [position[0], position[1], position[2] + .001], [height, height, 1],
       [255, 255, 255], { visible: false, castShadow: false, blend: 'alpha', decalHeight: height });
     person.patches.push(patch); person.decals.push(logo);
     return { patch, logo };
@@ -206,11 +229,9 @@
     }
     const capGroup = joint(head, 'capGroup', [0, .04, 0], { visible: options.cap !== false });
     const brimScale = options.capBrimScale ?? [.097, .007, .081];
-    // 크라운과 챙은 같은 재질·관절이므로 한 메쉬로 그린다. 챙 노드는 기존 ID/별칭만 보존한다.
+    // 크라운과 챙은 같은 재질·관절이므로 한 메쉬로 그린다.
     const crown = part(capGroup, `${id}_cap`, capMesh(brimScale, detail === 'low'), [0, 0, 0], 1, color, MATERIALS.cap);
-    const brim = part(capGroup, `${id}_cap_brim`, 'sphereMedium', [0, .016, .065 + brimScale[2]], brimScale, color,
-      { ...MATERIALS.cap, rotation: [.08, 0, 0], visible: false });
-    outfit.cap.push(crown, brim); person.cap = crown;
+    outfit.cap.push(crown); person.cap = crown;
     if (detail !== 'low') outfit.cap.push(part(capGroup, `${id}_cap_button`, 'sphereLow', [0, .135, 0], [.014, .009, .014], color,
       { ...MATERIALS.cap, castShadow: false }));
     if (logo && options.cap !== false) addEmblem(person, capGroup, `${id}_cap_emblem`, [0, .051, .137], .055, .057);
@@ -302,10 +323,10 @@
     const node = add(person.joints.handL, `${person.id}_glove`, { position: [0, -.02, .025], rotation: [0, 0, 0], scale: size });
     const leather = { texture: 'textures/pitcher_glove.png', ...MATERIALS.glove };
     part(node, `${person.id}_glove_shell`, gloveMeshes[kind === 'first' ? 'first' : 'standard'], [0, 0, 0], [1, 1, 1], [142, 86, 45], leather);
-    const pocket = part(node, `${person.id}_glove_pocket`, 'sphereMedium', [0, 0, .04], [.071, .08, .014], [77, 43, 24], { ...leather, castShadow: false });
+    part(node, `${person.id}_glove_pocket`, 'sphereMedium', [0, 0, .04], [.071, .08, .014], [77, 43, 24], { ...leather, castShadow: false });
     part(node, `${person.id}_glove_web`, 'box', [-.06, -.095, .023], [.073, .07, .022], [112, 66, 34], { ...leather, castShadow: false });
     part(node, `${person.id}_glove_strap`, 'box', [0, .061, -.04], [.13, .037, .022], [105, 60, 30], { ...leather, castShadow: false });
-    person.glove = { node, pocket };
+    person.glove = { node };
     return person.glove;
   }
   function snapshotPose(person) {
@@ -319,6 +340,12 @@
       const position = node.position ?? (node.position = [0, 0, 0]);
       const rotation = node.rotation ?? (node.rotation = [0, 0, 0]);
       for (let i = 0; i < 3; i++) { position[i] = transform.position[i]; rotation[i] = transform.rotation[i]; }
+    }
+  }
+  function blendPose(person, targets, weight) {
+    for (const [name, rotation] of Object.entries(targets)) {
+      const joint = person.joints[name];
+      joint.rotation = lerpVec3(joint.rotation, rotation, weight);
     }
   }
   function groundFeet(person) {
@@ -362,8 +389,8 @@
     for (const [nodes, path, color] of groups) {
       if (!color) continue;
       for (const node of nodes) { node.color = [...color]; node.texture = undefined; }
-      if (!path || !nodes.length || typeof window.PITCHER_BATTER?.tintTexture !== 'function') continue;
-      window.PITCHER_BATTER.tintTexture(path, color).then((texture) => {
+      if (!path || !nodes.length) continue;
+      window.TEXTURE_UTILS.tintTexture(path, color).then((texture) => {
         if (texture && versions.get(person) === version) for (const node of nodes) node.texture = texture;
       });
     }
@@ -374,7 +401,7 @@
     }
   }
 
-  window.FIELDER_PARTS = { DEG, MATERIALS, tone, cropUV, clamp, smoothstep, add, part, addEmblem, makeHumanoid, makeGlove, makeHelmet, mergeMeshes,
-    torsoMesh, sleeveMesh, HELMET_SHELL_MESH, snapshotPose, restorePose, groundFeet, applyRunCycle,
-    worldMatrix, worldPoint, aimWorld, solveArm, wearTeam };
+  window.FIELDER_PARTS = { DEG, MATERIALS, tone, cropUV, wireMesh, clamp, smoothstep, add, part, addEmblem, makeHumanoid, makeGlove, makeHelmet, mergeMeshes,
+    snapshotPose, restorePose, blendPose, groundFeet, applyRunCycle,
+    worldPoint, aimWorld, solveArm, solveLeg, wearTeam };
 })();

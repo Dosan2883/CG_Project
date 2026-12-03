@@ -1,6 +1,6 @@
 'use strict';
 
-// [역할 3: 게임] 5/5 — 타이틀 화면과 팀 고르기
+// [역할 3: 게임] 타이틀 화면과 팀 고르기
 //   ① 웹에 접속하면 "게임 시작" 버튼
 //   ② 누르면 카메라가 외야 전광판을 비추고, 전광판에 두 팀 로고가 뜸 → TEAM_PICK_SECONDS(10초) 안에 클릭해서 고름
 //   ③ 시간 안에 안 고르면 DEFAULT_TEAM(덕진 Computers)으로 자동 선택
@@ -8,8 +8,7 @@
 (function () {
   const G = window.GAME_CONTROLLER;
   if (!G || !G.board) return;
-  const { TEAMS, DEFAULT_TEAM, TEAM_PICK_SECONDS, QUAD, board, nowSec, toast, log } = G;
-  const DEG = Math.PI / 180;
+  const { TEAMS, DEFAULT_TEAM, TEAM_PICK_SECONDS, board, nowSec, toast, log } = G;
 
   // ------------------------------------------------------------------
   // 1) 전광판 위에 띄울 3D 판들 (화면 가리개 + 팀마다 테두리·흰 카드·로고)
@@ -18,7 +17,7 @@
   const [cx, cy, cz] = board.center;
   const [bw, bh] = board.size;
   const quad = (id, position, scale, extra) => ({
-    id, primitive: QUAD, position, meshScale: [scale[0], scale[1], 1],
+    id, primitive: 'quad', position, meshScale: [scale[0], scale[1], 1],
     emissive: true, fog: false, castShadow: false, visible: false, ...extra,
   });
 
@@ -64,30 +63,6 @@
   // ------------------------------------------------------------------
   // 2) 화면 요소 (ui.js의 #gameOverlay 안에 넣어서 캔버스와 같은 위치·크기)
   // ------------------------------------------------------------------
-  const style = document.createElement('style');
-  style.textContent = `
-    .i-layer { position: absolute; inset: 0; pointer-events: none !important; }
-    .i-title { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; white-space: nowrap;
-      background: rgba(0,0,0,.6); border-radius: 10px; padding: 26px 40px; pointer-events: auto; }
-    .i-title h2 { margin: 0 0 6px; font-size: 32px; letter-spacing: 1px; }
-    .i-title p { margin: 0 0 18px; color: #ccd; font-size: 14px; }
-    .i-start { font-size: 22px; font-weight: bold; padding: 14px 44px; border: 0; border-radius: 8px;
-      background: #ffd84a; color: #111; cursor: pointer; }
-    .i-start:hover { background: #ffe57f; }
-    .i-buttons { display: flex; gap: 10px; justify-content: center; }
-    .i-buttons button { white-space: nowrap; }
-    .i-debug { font-size: 22px; font-weight: bold; padding: 14px 30px; border: 0; border-radius: 8px;
-      background: #3a7bd5; color: #fff; cursor: pointer; }
-    .i-debug:hover { background: #5a93e0; }
-    .i-head { position: absolute; transform: translate(-50%, -100%); text-align: center; white-space: nowrap;
-      font-weight: bold; text-shadow: 0 2px 6px #000; }
-    .i-head .i-count { font-size: 40px; color: #ffd84a; line-height: 1; }
-    .i-head .i-msg { font-size: 18px; margin-top: 4px; }
-    .i-hit { position: absolute; pointer-events: auto; cursor: pointer; border-radius: 6px; }
-    .i-name { position: absolute; transform: translate(-50%, 0); font-size: 15px; font-weight: bold; white-space: nowrap;
-      text-shadow: 0 1px 4px #000; }
-  `;
-  document.head.append(style);
 
   const overlay = document.getElementById('gameOverlay');
   const layer = document.createElement('div');
@@ -98,7 +73,6 @@
       <p>투구는 칸을 골라서, 타격은 타이밍에 맞춰서!</p>
       <div class="i-buttons">
         <button type="button" class="i-start">게임 시작</button>
-        <button type="button" class="i-debug">디버깅</button>
       </div>
     </div>
     <div class="i-head"><div class="i-count"></div><div class="i-msg">팀을 고르세요</div></div>
@@ -113,9 +87,8 @@
 
   // ------------------------------------------------------------------
   // 3) 화면 흐름: title → pick → (팀 결정) → 경기
-  //              title → debug (모션 확인) → title
   // ------------------------------------------------------------------
-  let phase = 'off';      // 'title' | 'debug'(모션 확인, debug.js) | 'pick' | 'picked' | 'off'
+  let phase = 'off';      // 'title' | 'pick' | 'picked' | 'off'
   let deadline = 0;
   let hovered = null;
   let picked = null;
@@ -130,15 +103,7 @@
     picked = hovered = null;
     setPickVisible(false);
     window.setCameraPreset?.('overview');
-    log('게임 시작 또는 디버깅 버튼을 눌러 주세요.');
-    render();
-  }
-
-  // 디버깅: 시작 창을 닫고 모션 확인 패널(debug.js)을 띄움. 패널의 "처음으로"를 누르면 showTitle()
-  function showDebug() {
-    if (phase !== 'title') return;
-    phase = 'debug';
-    log('디버깅: 오른쪽 아래 버튼으로 투수·타자 모션을 확인하세요.');
+    log('게임 시작 버튼을 눌러 주세요.');
     render();
   }
 
@@ -178,7 +143,6 @@
   }
 
   layer.querySelector('.i-start').addEventListener('click', (e) => { e.currentTarget.blur(); startPick(); });
-  layer.querySelector('.i-debug').addEventListener('click', (e) => { e.currentTarget.blur(); showDebug(); });
   for (const k of teamKeys) {
     hitEls[k].addEventListener('mouseenter', () => { hovered = k; render(); });
     hitEls[k].addEventListener('mouseleave', () => { if (hovered === k) hovered = null; render(); });
@@ -255,6 +219,5 @@
 
   // 새 경기(다시 시작 포함)마다 타이틀부터
   G.onNewGame = showTitle;
-  Object.assign(G, { showTitle, showDebug, startPick, pickTeam, introPhase: () => phase });
   showTitle();
 })();

@@ -1,6 +1,6 @@
 'use strict';
 
-// [역할 3: 게임] 2/4 — 3D 연출과 소리
+// [역할 3: 게임] 3D 연출과 소리
 //   스트라이크존 표시, 루 위 주자, 함성 소리, 홈런 전광판 쇼, 밤 홈런 조명 쇼, 타구 궤적
 //   경기 규칙은 모르고, game.js가 부르는 대로 보여 주기만 합니다.
 (function () {
@@ -71,16 +71,11 @@
 
   // ------------------------------------------------------------------
   // 4) 함성 소리
-  //   CHEER_FILE에 실제 함성 녹음 파일 경로를 적으면 그 파일을 재생합니다. (예: 'sounds/cheer.mp3')
-  //   비워 두면 Web Audio로 직접 만든 함성을 재생합니다:
-  //     여러 사람의 "와아아" 목소리(톱니파 + '우'→'아'로 바뀌는 모음 공명 필터, 사람마다 음높이·시작 시각이 다름)
-  //     + 경기장 울림(잔향)
+  //   Web Audio로 여러 목소리와 경기장 울림을 합성합니다.
   // ------------------------------------------------------------------
-  const CHEER_FILE = '';
   let audioCtx = null;
   let reverb = null;
-  let cheerFileBuffer = null;
-  const arand = Math.random; // 소리는 테스트용 고정 난수(rng)를 쓰지 않음 (목소리가 모두 똑같아지므로)
+  const arand = Math.random;
 
   function getAudio() {
     audioCtx = audioCtx ?? new (window.AudioContext || window.webkitAudioContext)();
@@ -102,35 +97,10 @@
     return audioCtx;
   }
 
-  if (CHEER_FILE) {
-    fetch(CHEER_FILE).then((r) => r.arrayBuffer()).then((data) => {
-      cheerFileBuffer = data;
-    }).catch((error) => console.warn('함성 파일을 불러오지 못했습니다:', error));
-  }
-
-  async function playCheerFile(ctx, strength, duration) {
-    if (!(cheerFileBuffer instanceof AudioBuffer)) cheerFileBuffer = await ctx.decodeAudioData(cheerFileBuffer);
-    const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = cheerFileBuffer;
-    const gain = ctx.createGain();
-    const level = Math.min(1, 0.6 * strength);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(level, now + 0.15);
-    gain.gain.setValueAtTime(level, now + duration * 0.6);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    src.connect(gain).connect(ctx.destination);
-    src.start(now, 0, duration);
-  }
-
   // strength: 함성 크기(1 = 보통, 1.6 = 홈런), duration: 길이(초)
   function cheer(strength = 1, duration = 2.5) {
     try {
       const ctx = getAudio();
-      if (cheerFileBuffer) {
-        playCheerFile(ctx, strength, duration).catch((error) => console.warn('함성 파일 재생 실패:', error));
-        return;
-      }
       const now = ctx.currentTime;
 
       // 전체 볼륨 + 압축(여러 목소리가 겹쳐도 소리가 깨지지 않게)
@@ -211,29 +181,10 @@
   const BOARD_FLASH_COLORS = [[255, 205, 40], [255, 60, 60], [80, 200, 255], [255, 255, 255]];
   let boardFlash = null; // { start, until }
 
-  // 전광판 화면 노드 찾기: 밤에 빛나는 노드 중 가로 폭이 가장 좁은 것(약 27m) = 전광판
-  function findBoardScreen() {
-    let best = null;
-    for (const node of parts.glowNodes ?? []) {
-      const p = node.primitive?.positions;
-      if (!p) continue;
-      const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
-      for (let i = 0; i < p.length; i += 3) {
-        for (let k = 0; k < 3; k++) {
-          mn[k] = Math.min(mn[k], p[i + k]);
-          mx[k] = Math.max(mx[k], p[i + k]);
-        }
-      }
-      const width = mx[0] - mn[0];
-      if (!best || width < best.width) best = { node, width, mn, mx };
-    }
-    return best;
-  }
-  const board = findBoardScreen();
-  const boardCenter = board
-    ? [(board.mn[0] + board.mx[0]) / 2, (board.mn[1] + board.mx[1]) / 2, board.mx[2] + 0.05]
-    : [0, 24, -142.8];
-  const boardSize = board ? [board.width * 0.98, (board.mx[1] - board.mn[1]) * 0.96, 1] : [26.5, 9.6, 1];
+  // 경기장 모듈이 제공하는 실제 화면 치수에 여백과 깊이 오프셋을 적용한다.
+  const board = info.board;
+  const boardCenter = [board.center[0], board.center[1], board.center[2] + 0.05];
+  const boardSize = [board.size[0] * 0.98, board.size[1] * 0.96, 1];
 
   // "HOME RUN!" 글자 이미지 (캔버스로 직접 그림, 가로:세로 = 전광판 비율)
   function makeHomeRunTexture() {
@@ -264,16 +215,9 @@
     ctx.fillText('HOME RUN!', w / 2, h / 2 + 4);
     return canvas;
   }
-  // 로컬 XY 평면의 한 변 1 사각형 (앞면 = +z = 홈플레이트 쪽)
-  const QUAD = {
-    positions: new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]),
-    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
-    texCoords: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
-    indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
-  };
   const boardScreen = (id, extra) => ({
     // 외야 점수판(scoreboard.js) 글자보다 앞에 보이도록 0.3m 앞으로
-    id, primitive: QUAD, position: [boardCenter[0], boardCenter[1], boardCenter[2] + 0.3], meshScale: boardSize,
+    id, primitive: 'quad', position: [boardCenter[0], boardCenter[1], boardCenter[2] + 0.3], meshScale: boardSize,
     emissive: true, fog: false, castShadow: false, visible: false, ...extra,
   });
   const boardText = boardScreen('board_homerun_text', { color: [10, 10, 20], texture: makeHomeRunTexture() });
@@ -305,20 +249,9 @@
   const FLASH_COLORS = [[1.6, 1.5, 1.2], [1.6, 0.3, 0.3], [0.3, 0.6, 1.8], [1.6, 1.3, 0.2]];
   let flash = null; // { until, base }
 
-  function isNight() {
-    const hour = window.getTimeOfDay?.() ?? 12;
-    return hour >= 18.25 || hour <= 6.0;
-  }
-  // 밤이면 조명 쇼를 시작하고 true, 낮이면 아무것도 안 하고 false
   function flashLights(seconds = 5) {
-    if (!isNight()) return false;
+    if (!window.isNight()) return;
     flash = { until: nowSec() + seconds, base: flash?.base ?? window.ACTIVE_LIGHTING };
-    return true;
-  }
-  function lampPositions() {
-    const roof = parts.roofLightPositions ?? [];
-    const step = Math.max(1, Math.floor(roof.length / 6));
-    return [...(parts.towerLightPositions ?? []), ...roof.filter((_, i) => i % step === 0)].slice(0, 8);
   }
   function glowSprites() {
     const root = (window.SCENE_MODELS ?? []).find((n) => n.id === 'stadium_glows');
@@ -339,7 +272,7 @@
     window.ACTIVE_LIGHTING = {
       ...base,
       ambientLight: on ? amb.map((a, i) => a + 0.12 * color[i]) : amb.map((a) => a * 0.6),
-      pointLights: lampPositions().map((position) => ({ position, color: on ? color : [0, 0, 0] })),
+      pointLights: window.lampPositions().map((position) => ({ position, color: on ? color : [0, 0, 0] })),
       pointLightRange: 80,
     };
     for (const sprite of glowSprites()) {
@@ -361,12 +294,11 @@
   // 공이 다 날아가면 끝나는 Promise를 돌려줌
   function hitFlight(kind, onLaunch) {
     const side = rand() < 0.5 ? -1 : 1;
-    const deg = Math.PI / 180;
     const plans = {
-      foul: { angle: side * (52 + rand() * 25) * deg, dist: 25 + rand() * 25, apex: 12 + rand() * 10, endY: 0.1, duration: 1.6 },
-      single: { angle: (rand() * 70 - 35) * deg, dist: 38 + rand() * 15, apex: 2 + rand() * 4, endY: 0.1, duration: 1.3 },
-      double: { angle: side * (18 + rand() * 20) * deg, dist: 70 + rand() * 15, apex: 14 + rand() * 6, endY: 0.1, duration: 2.0 },
-      homerun: { angle: (rand() * 70 - 35) * deg, dist: 0, apex: 38, endY: 10, duration: 2.8 },
+      foul: { angle: side * (52 + rand() * 25) * DEG, dist: 25 + rand() * 25, apex: 12 + rand() * 10, endY: 0.1, duration: 1.6 },
+      single: { angle: (rand() * 70 - 35) * DEG, dist: 38 + rand() * 15, apex: 2 + rand() * 4, endY: 0.1, duration: 1.3 },
+      double: { angle: side * (18 + rand() * 20) * DEG, dist: 70 + rand() * 15, apex: 14 + rand() * 6, endY: 0.1, duration: 2.0 },
+      homerun: { angle: (rand() * 70 - 35) * DEG, dist: 0, apex: 38, endY: 10, duration: 2.8 },
     };
     const p = plans[kind];
     if (kind === 'homerun') p.dist = fenceAt(p.angle) + 25; // 펜스 너머 관중석
@@ -417,7 +349,7 @@
   const boardArea = { center: boardCenter, size: boardSize };
 
   Object.assign(G, {
-    board: boardArea, QUAD, setZoneSplit, paintZones, showRunners, cheer,
+    board: boardArea, getAudio, setZoneSplit, paintZones, showRunners, cheer,
     flashScoreboard, flashLights, hitFlight, resetBall, hideBall,
     SWING_LEAD: pb.swingLead,
     startSwing: (zone, contactInSec, start) => pb.startSwing(ZONES[zone].target, contactInSec, start),

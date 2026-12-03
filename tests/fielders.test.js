@@ -10,7 +10,7 @@ const root = path.resolve(__dirname, '..');
 function setup() {
   let time = 0;
   const context = vm.createContext({ window: {}, performance: { now: () => time * 1000 }, console });
-  for (const file of ['common/matrix.js', 'common/provided_sphere_data.js', 'common/primitives.js',
+  for (const file of ['common/matrix.js', 'common/provided_sphere_data.js', 'common/primitives.js', 'common/texture_utils.js',
     'models/fielders/parts.js', 'models/fielders/catcher.js', 'models/fielders/fielders.js']) {
     vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), context, { filename: file });
   }
@@ -107,7 +107,7 @@ test('chase blends opposite strides into held catch/miss poses and fully resets'
 test('team changes discard stale async tints and retain fixed material colors', async () => {
   const { context, parts, catcher, defense } = setup();
   const pending = [];
-  context.window.PITCHER_BATTER = { tintTexture: (path, color) => new Promise((resolve) => pending.push({ path, color, resolve })) };
+  context.window.TEXTURE_UTILS = { tintTexture: (path, color) => new Promise((resolve) => pending.push({ path, color, resolve })) };
   const a = { color: [20, 40, 80], cap: [10, 20, 30], mark: 'first', markAspect: 2 };
   const b = { color: [100, 50, 140], cap: [70, 30, 100], mark: 'second', markAspect: 1.5 };
   const maskColor = JSON.stringify(catcher.mask.color);

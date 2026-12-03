@@ -168,8 +168,7 @@
   //   TAPER = [좁아지기 시작하는 t, 다 좁아진 t] (홈에서 파울 라인을 따라 m), 사이는 smoothstep으로 부드럽게
   const CORNER_OFFSET = 2, TAPER = [40, 72];
   function lineOffset(t) {
-    const k = Math.min(1, Math.max(0, (t - TAPER[0]) / (TAPER[1] - TAPER[0])));
-    return LINE_OFFSET + (CORNER_OFFSET - LINE_OFFSET) * k * k * (3 - 2 * k);
+    return LINE_OFFSET + (CORNER_OFFSET - LINE_OFFSET) * smoothstep((t - TAPER[0]) / (TAPER[1] - TAPER[0]));
   }
   // 파울 라인을 따라 t m 간 점에서 바깥으로 off m
   function linePoint(side, t, off) {
@@ -349,11 +348,11 @@
     wall: 0.5, wallH: 1.4, slab: 0.5, column: 0.8,                         // 옆벽 두께·높이, 바닥판 두께, 기둥 굵기
   };
   function buildFacadeStair(m, i, s) {
-    const T = boxTransform(standPoint(i, FACADE_DIST[i] + SLAB_DEPTH), yawOut(i));
+    const T = multiply(boxTransform(standPoint(i, FACADE_DIST[i] + SLAB_DEPTH), yawOut(i)), scalingXYZ(s, 1, 1));
     const { steps, run, z0, z1, landing, topLanding, wall, wallH, slab, column } = STAIR;
     const top = RED_FLOOR, half = top / 2, rise = top / (2 * steps), len = steps * run;
-    const toWorld = ([x, y, z]) => [T[0] * s * x + T[8] * z + T[12], y, T[2] * s * x + T[10] * z + T[14]];
-    const turn = ([x, y, z]) => [T[0] * s * x + T[8] * z, y, T[2] * s * x + T[10] * z];
+    const toWorld = ([x, y, z]) => [T[0] * x + T[8] * z + T[12], y, T[2] * x + T[10] * z + T[14]];
+    const turn = ([x, y, z]) => [T[0] * x + T[8] * z, y, T[2] * x + T[10] * z];
     // x0 ~ x1, z0 ~ z1에서 아래·위 높이가 x에 따라 곧게 변하는 기둥꼴 (b0·t0 = x0쪽, b1·t1 = x1쪽 높이)
     const prism = (x0, x1, za, zb, [b0, b1], [t0, t1], color) => {
       const p = (x, y, z) => toWorld([x, y, z]);
@@ -541,12 +540,17 @@
       meshOffset: [0, TOWER_HEIGHT / 2, 0],
       meshScale: [1.0, TOWER_HEIGHT, 1.0],
       color: rgb255(COLORS.towerPole),
+      specular: 1.2,
+      shininess: 32,
     };
   }
 
   const first = [BASE_DIST * Math.SQRT1_2, 0, -BASE_DIST * Math.SQRT1_2];
   const second = [0, 0, -BASE_DIST * Math.SQRT2];
   const third = [-first[0], 0, first[2]];
+  const BOARD_BASE_H = 18;
+  const BOARD_Z = -fenceRadius(0) - 21.6;
+  const BOARD = { center: [0, BOARD_BASE_H + 6, BOARD_Z + 0.78], size: [27, 10] };
 
   function buildStadiumModel() {
     const m = new MeshBuilder();
@@ -595,12 +599,11 @@
     }
 
     // 전광판: 어두운 아래 건물 + 흰 테두리 판 + 화면 (중견수 뒤, 예전 위치 그대로: 펜스에서 21.6m 뒤)
-    //   화면(boardFace) 크기·위치는 그대로 둠 → 팀원 코드(홈런 연출·점수판)가 이 화면을 찾아 위에 그림
-    const BOARD_BASE_H = 18; // 아래 건물 높이 (그 위에 판)
-    const [boardX, , boardZ] = dir(0).map((v) => v * (fenceRadius(0) + 21.6));
+    //   STADIUM_INFO.board의 화면 앞면 중심·크기를 홈런 연출·점수판과 공유
+    const boardX = BOARD.center[0], boardZ = BOARD_Z;
     m.box([boardX, 0, boardZ - 1.5], [30, BOARD_BASE_H, 4], COLORS.board);
     m.box([boardX, BOARD_BASE_H - 1, boardZ], [34, 14, 1.5], COLORS.roofEdge);
-    m.box([boardX, BOARD_BASE_H + 1, boardZ + 0.76], [27, 10, 0.04], COLORS.boardFace);
+    m.box([boardX, BOARD.center[1] - BOARD.size[1] / 2, BOARD.center[2] - 0.02], [BOARD.size[0], BOARD.size[1], 0.04], COLORS.boardFace);
 
     const root = m.toNode('stadium_root');
     root.children.push(...towerPoles);
@@ -618,6 +621,7 @@
     bases: { first, second, third },
     fenceRadius,
     dugoutOffset: DUGOUT_OFFSET, // 덕아웃 중심 = dir(s·FOUL) × 24 + dir(s·135°) × dugoutOffset
+    board: BOARD,              // 전광판 화면 앞면 중심·크기 (홈플레이트 쪽 = +z)
   };
 
   // 관중 배치용: 관중석 층마다 { 경로, 계단 치수 } (crowd.js에서 사용)
@@ -628,7 +632,7 @@
   ];
   // 경기장 바깥 둘레(광장 끝까지 포함한 원: 중심 [x, z], 반지름) — city.js가 둘레 도로를 이 원 바깥으로 냄
   const STADIUM_OUTLINE = { center: ROOF_CENTER, radius: ROOF_RADIUS + PLAZA_WIDTH };
-  // 관중 시점(카메라 9번) 자리: 3루 쪽 2층(위층) 관중석 FAN_SEAT_ROW번째 줄(0부터), 메인 스탠드 경로 FAN_SEAT_INDEX번 점의 좌석 바닥
+  // 관중 시점(카메라 6번) 자리: 3루 쪽 2층(위층) 관중석 FAN_SEAT_ROW번째 줄(0부터), 메인 스탠드 경로 FAN_SEAT_INDEX번 점의 좌석 바닥
   //   camera.js는 이 자리의 앉은 눈높이에서 그라운드를 보고, crowd.js는 이 자리 주변에 관중을 앉히지 않음
   const FAN_SEAT_INDEX = 40, FAN_SEAT_ROW = 4, FAN_DECK = UPPER_DECK;
   const FAN_SEAT = standPoint(FAN_SEAT_INDEX, FAN_DECK.start + (FAN_SEAT_ROW + 0.5) * FAN_DECK.depth,

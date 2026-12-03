@@ -167,7 +167,7 @@
     }
 
     if (role === 'pitcher') {
-      const cap = joint(head, 'capGroup', 'cap_group', [0, 0.04, 0]);
+      const cap = add(head, 'cap_group', { position: [0, 0.04, 0] });
       const cloth = { specular: 0.08, shininess: 10 };
       outfit.cap = [
         part(cap, 'cap_crown', 'sphereMedium', [0, 0.04, 0], [0.132, 0.095, 0.136], headgearColor, cloth),
@@ -186,7 +186,7 @@
           { ...leather, rotation: [0, 0, -0.32] }),
       ];
     } else {
-      const helmet = joint(head, 'helmetGroup', 'helmet_group', [0, 0.03, 0]);
+      const helmet = add(head, 'helmet_group', { position: [0, 0.03, 0] });
       const plastic = { specular: 0.9, shininess: 64 };
       outfit.helmet = [
         part(helmet, 'helmet_shell', createHelmetShell(), [0, 0.035, -0.008], [0.15, 0.13, 0.155], headgearColor, plastic),
@@ -201,7 +201,6 @@
       const grip = joint(joints.handR, 'batPivot', 'bat_pivot', [0, 0, 0], {
         primitive: createBatMesh(), meshScale: 1, color: [175, 125, 70], specular: 0.14,
       });
-      joints.bat = grip;
       outfit.bat = [grip];
     }
 

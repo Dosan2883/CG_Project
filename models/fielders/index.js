@@ -1,49 +1,11 @@
 'use strict';
 
-// 포수·야수·심판 모듈을 기존 게임 API에 연결한다. 벤치는 경량 프로필을 유지한다.
+// 포수·야수·심판 모듈을 게임 API와 장면에 연결한다.
 (function () {
   const P = window.FIELDER_PARTS;
   const C = window.FIELDER_CATCHER;
   const D = window.FIELDER_DEFENSE;
   const U = window.FIELDER_UMPIRES;
-  const nowSec = () => performance.now() / 1000;
-  const DECAL = {
-    positions: new Float32Array([-.5, -.5, 0, .5, -.5, 0, .5, .5, 0, -.5, .5, 0]),
-    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
-    texCoords: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
-  };
-  const decal = (id, position, height) => ({
-    id, primitive: DECAL, position, rotation: [0, Math.PI, 0], meshScale: [height, height, 1], decalHeight: height,
-    color: [255, 255, 255], blend: 'alpha', castShadow: false, visible: false,
-  });
-
-  // 덕아웃·우승 단상용 인물: 기존 호출 규약과 -Z 정면을 유지한다.
-  function makePerson(id, position, { color = [40, 100, 220], height = 1.8, width = .55, depth = .38, crouch = false, logo = false } = {}) {
-    const bodyH = crouch ? .85 : height - .36;
-    const bodyY = crouch ? .55 : bodyH / 2, headY = crouch ? 1.1 : bodyH + .18;
-    const body = { id: `${id}_body`, primitive: 'box', meshOffset: [0, bodyY, 0], meshScale: [width, bodyH, depth], color };
-    const head = { id: `${id}_head`, primitive: 'sphere', position: [0, headY, 0], meshScale: .17, color: [235, 195, 160] };
-    const cap = { id: `${id}_cap`, primitive: 'sphere', position: [0, headY + .07, 0], meshScale: [.18, .1, .18], color };
-    const chestY = bodyY + bodyH * .18, chestH = Math.min(width * .55, bodyH * .35);
-    const decals = logo ? [decal(`${id}_chest_logo`, [0, chestY, -(depth / 2 + .006)], chestH),
-      decal(`${id}_cap_logo`, [0, headY + .09, -.19], .1)] : [];
-    const patches = logo ? [
-      { ...decal(`${id}_chest_patch`, [0, chestY, -(depth / 2 + .003)], chestH * 1.25), color: [245, 245, 245], blend: undefined },
-      { ...decal(`${id}_cap_patch`, [0, headY + .09, -.187], .12), color: [245, 245, 245], blend: undefined },
-    ] : [];
-    return { id, position: [...position], rotation: [0, Math.atan2(position[0], position[2]), 0],
-      children: [body, head, cap, ...patches, ...decals], body, cap, decals, patches };
-  }
-  function wearTeam(person, team, bodyColor) {
-    if (person.outfit) { P.wearTeam(person, team, bodyColor); return; }
-    person.body.color = bodyColor ?? team.color;
-    person.cap.color = team.cap ?? team.color;
-    for (const patch of person.patches) patch.visible = Boolean(team.mark);
-    for (const logo of person.decals) {
-      logo.texture = team.mark; logo.visible = Boolean(team.mark);
-      logo.meshScale = [logo.decalHeight * (team.markAspect ?? 1), logo.decalHeight, 1];
-    }
-  }
   function setTeam(team) { C.setTeam(team); D.setTeam(team); }
   const setTeamColor = (color) => setTeam({ color });
 
@@ -72,8 +34,8 @@
       else ball.position = lerpVec3(from, C.getPocketPosition(), P.smoothstep((now - start) / .06));
     }
   };
-  window.FIELDERS = { root, fielders: D.fielders, catcher: C.node, mitt: C.mitt, umpire, baseUmpires,
-    makePerson, wearTeam, setTeam, setTeamColor, callStrike, resetPose,
+  window.FIELDERS = { fielders: D.fielders, catcher: C.node, umpire, baseUmpires,
+    wearTeam: P.wearTeam, setTeam, setTeamColor, callStrike, resetPose,
     catchAt: C.catchAt, resetMitt, receiveBall, chaseBall: D.chaseBall, resetFielders: D.resetFielders };
   setTeam(window.PITCHER_BATTER?.defaultFieldingTeam ?? { color: [79, 149, 216], cap: [33, 96, 155] });
 })();

@@ -221,10 +221,10 @@
 
   // 꺾은선의 점마다 왼쪽 수직 단위벡터 [x, z] (앞뒤 이웃 방향 기준)
   function leftNormals(points) {
-    return points.map((p, i) => {
+    return points.map((_, i) => {
       const a = points[Math.max(i - 1, 0)], b = points[Math.min(i + 1, points.length - 1)];
-      const len = Math.hypot(b[0] - a[0], b[2] - a[2]);
-      return [-(b[2] - a[2]) / len, (b[0] - a[0]) / len];
+      const n = normalize([-(b[2] - a[2]), 0, b[0] - a[0]]);
+      return [n[0], n[2]];
     });
   }
   // 점들을 잇는 폭 w의 띠 (도로·선). 점마다 좌우로 벌려 이음새 없이 이어 붙임
@@ -243,7 +243,7 @@
     const out = [];
     for (let i = 0; i < points.length - 1; i++) {
       const a = points[i], b = points[i + 1], len = Math.hypot(b[0] - a[0], b[2] - a[2]);
-      for (let d = 0; d < len; d += step) out.push([a[0] + (b[0] - a[0]) * d / len, 0, a[2] + (b[2] - a[2]) * d / len]);
+      for (let d = 0; d < len; d += step) out.push(lerpVec3(a, b, d / len));
     }
     return out;
   }
@@ -259,7 +259,6 @@
 
   // 가로등: 기둥 + 도로 쪽으로 뻗은 팔 + 등 머리(아래에 빛나는 판)
   //   빛나는 판은 COLORS.lamp 색이라 mesh_builder가 자동으로 glowNodes에 넣음 → 밤에 경기장 램프와 함께 스스로 빛남
-  //   (이 노드는 도시 전체에 퍼져 폭이 넓으므로, effects.js가 찾는 "가장 좁은 빛나는 노드 = 전광판"에 영향 없음)
   //   pos = 기둥 자리, toward = 팔이 향할 점(도로 가운데)
   const LIGHT_H = 8, LIGHT_ARM = 2.2, LIGHT_STEP = 40;      // 가로등 높이, 팔 길이, 간격 (m)
   const streetLightPositions = [];                         // 등 머리 위치 → lighting.js가 밤에 빛 번짐 판·바닥 불빛을 놓음
@@ -279,9 +278,9 @@
     for (let i = 0; i < road.length - 1; i++) {
       const len = Math.hypot(road[i + 1][0] - road[i][0], road[i + 1][2] - road[i][2]);
       for (; next <= walked + len; next += LIGHT_STEP) {
-        const f = (next - walked) / len, lerp = (a, b) => a.map((v, k) => v + (b[k] - v) * f);
-        const p = lerp(side[i], side[i + 1]);
-        if (!skip(p)) streetLight(m, p, lerp(road[i], road[i + 1]));
+        const f = (next - walked) / len;
+        const p = lerpVec3(side[i], side[i + 1], f);
+        if (!skip(p)) streetLight(m, p, lerpVec3(road[i], road[i + 1], f));
       }
       walked += len;
     }
