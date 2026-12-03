@@ -7,7 +7,6 @@
   const D = window.FIELDER_DEFENSE;
   const U = window.FIELDER_UMPIRES;
   function setTeam(team) { C.setTeam(team); D.setTeam(team); }
-  const setTeamColor = (color) => setTeam({ color });
 
   const { umpire, baseUmpires, callStrike } = U;
   const root = { id: 'fielders_root', children: [...D.fielders.map((f) => f.node), C.node, umpire, ...baseUmpires] };
@@ -34,8 +33,7 @@
       else ball.position = lerpVec3(from, C.getPocketPosition(), P.smoothstep((now - start) / .06));
     }
   };
-  window.FIELDERS = { fielders: D.fielders, catcher: C.node, umpire, baseUmpires,
-    wearTeam: P.wearTeam, setTeam, setTeamColor, callStrike, resetPose,
+  window.FIELDERS = { setTeam, callStrike, resetPose,
     catchAt: C.catchAt, resetMitt, receiveBall, chaseBall: D.chaseBall, resetFielders: D.resetFielders };
   setTeam(window.PITCHER_BATTER?.defaultFieldingTeam ?? { color: [79, 149, 216], cap: [33, 96, 155] });
 })();

@@ -53,10 +53,9 @@
       color: [40, 100, 220], logo: true, detail: outfield ? 'low' : 'medium', glove: gloveKind,
     });
     node.rotation = [0, faceHome(spot.pos), 0];
-    const glove = node.glove;
     setReady(node, outfield);
     return {
-      ...spot, node, glove, outfield,
+      ...spot, node, outfield,
       phase: index * 0.91,
       ready: snapshotPose(node),
     };

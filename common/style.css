@@ -20,7 +20,7 @@ p {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .controls .control-group {
@@ -65,9 +65,6 @@ canvas {
   font-family: Consolas, monospace;
   font-size: 13px;
 }
-
-#timeLabel { align-self: center; margin: 0 6px 6px 10px; font-variant-numeric: tabular-nums; }
-#timeSlider { align-self: center; width: 220px; margin: 0 6px 6px; }
 
 #gameOverlay { position: absolute; pointer-events: none; z-index: 5; font-family: Arial, "Noto Sans KR", sans-serif; }
 #gameOverlay > :not(.i-layer):not(.g-timing):not(.g-toast) { pointer-events: auto; }
@@ -114,14 +111,13 @@ canvas {
   text-shadow: 0 2px 8px #000, 0 0 2px #000; pointer-events: none; transition: opacity .3s; white-space: nowrap; }
   
 
-.controls { justify-content: center; margin-bottom: 10px; }
 .ctrl-box { display: inline-flex; flex-direction: column; gap: 4px; padding: 8px 12px; text-align: left;
   background: #111722; border: 1px solid #2c3648; border-radius: 8px; }
 .ctrl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .ctrl-row .ctrl-label { width: 74px; color: #9aa6bf; font-size: 12px; font-weight: bold; flex-shrink: 0; }
 .ctrl-row button { margin: 0; padding: 5px 10px; font-size: 13px; }
-.ctrl-row #timeLabel { margin: 0 4px 0 8px; font-size: 13px; }
-.ctrl-row #timeSlider { margin: 0; width: 200px; }
+.ctrl-row #timeLabel { align-self: center; margin: 0 4px 0 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ctrl-row #timeSlider { align-self: center; margin: 0; width: 200px; }
   
 
 .i-layer { position: absolute; inset: 0; pointer-events: none; }
@@ -134,6 +130,9 @@ canvas {
 .i-start:hover { background: #ffe57f; }
 .i-buttons { display: flex; gap: 10px; justify-content: center; }
 .i-buttons button { white-space: nowrap; }
+.i-debug { font-size: 22px; font-weight: bold; padding: 14px 30px; border: 0; border-radius: 8px;
+  background: #3a7bd5; color: #fff; cursor: pointer; }
+.i-debug:hover { background: #5a93e0; }
 .i-head { position: absolute; transform: translate(-50%, -100%); text-align: center; white-space: nowrap;
   font-weight: bold; text-shadow: 0 2px 6px #000; }
 .i-head .i-count { font-size: 40px; color: #ffd84a; line-height: 1; }
@@ -146,3 +145,11 @@ canvas {
 .g-base-1 { left: 28px; top: 15px; }
 .g-base-2 { left: 15px; top: 2px; }
 .g-base-3 { left: 2px; top: 15px; }
+
+.d-panel { position: absolute; right: 10px; bottom: 10px; background: rgba(0,0,0,.7); border: 1px solid #556;
+  border-radius: 6px; padding: 8px 10px; text-align: left; font-size: 12px; max-width: 300px; }
+.d-panel .d-title { font-weight: bold; color: #ffd84a; margin-bottom: 6px; }
+.d-panel .d-status { color: #9ecbff; font-weight: normal; margin-left: 6px; }
+.d-panel .d-row { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 5px; align-items: center; }
+.d-panel .d-row span { color: #aab; width: 54px; white-space: nowrap; }
+#gameOverlay .d-panel button { margin: 0; padding: 4px 8px; font-size: 12px; }

@@ -73,6 +73,7 @@
       <p>투구는 칸을 골라서, 타격은 타이밍에 맞춰서!</p>
       <div class="i-buttons">
         <button type="button" class="i-start">게임 시작</button>
+        <button type="button" class="i-debug">디버깅</button>
       </div>
     </div>
     <div class="i-head"><div class="i-count"></div><div class="i-msg">팀을 고르세요</div></div>
@@ -87,8 +88,9 @@
 
   // ------------------------------------------------------------------
   // 3) 화면 흐름: title → pick → (팀 결정) → 경기
+  //              title → debug (모션 확인) → title
   // ------------------------------------------------------------------
-  let phase = 'off';      // 'title' | 'pick' | 'picked' | 'off'
+  let phase = 'off';      // 'title' | 'debug' | 'pick' | 'picked' | 'off'
   let deadline = 0;
   let hovered = null;
   let picked = null;
@@ -103,7 +105,14 @@
     picked = hovered = null;
     setPickVisible(false);
     window.setCameraPreset?.('overview');
-    log('게임 시작 버튼을 눌러 주세요.');
+    log('게임 시작 또는 디버깅 버튼을 눌러 주세요.');
+    render();
+  }
+
+  function showDebug() {
+    if (phase !== 'title') return;
+    phase = 'debug';
+    log('디버깅: 오른쪽 아래 버튼으로 투수·타자 모션을 확인하세요.');
     render();
   }
 
@@ -143,6 +152,7 @@
   }
 
   layer.querySelector('.i-start').addEventListener('click', (e) => { e.currentTarget.blur(); startPick(); });
+  layer.querySelector('.i-debug').addEventListener('click', (e) => { e.currentTarget.blur(); showDebug(); });
   for (const k of teamKeys) {
     hitEls[k].addEventListener('mouseenter', () => { hovered = k; render(); });
     hitEls[k].addEventListener('mouseleave', () => { if (hovered === k) hovered = null; render(); });
@@ -219,5 +229,6 @@
 
   // 새 경기(다시 시작 포함)마다 타이틀부터
   G.onNewGame = showTitle;
+  Object.assign(G, { showTitle, introPhase: () => phase });
   showTitle();
 })();

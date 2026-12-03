@@ -207,7 +207,7 @@
     equip(j.head, `helmet_ear_${sign}`, 'sphereMedium', [sign * 0.145, -0.039, -0.002], [0.026, 0.082, 0.09], [35, 60, 115], helmetMaterial);
   }
   P.addEmblem(person, j.head, 'catcher_helmet_emblem', [0, 0.132, 0.146], 0.052);
-  const mask = equip(j.head, 'mask_cage', CAGE_MESH, [0, 0, 0], 1, [35, 38, 44], METAL);
+  equip(j.head, 'mask_cage', CAGE_MESH, [0, 0, 0], 1, [35, 38, 44], METAL);
   equip(j.head, 'throat_guard', 'box', [0, -0.195, 0.165], [0.11, 0.068, 0.018], [40, 45, 54],
     { specular: 0.35, shininess: 24, castShadow: false, rotation: [-0.25, 0, 0] });
   const chestMaterial = { ...FABRIC, texture: 'textures/catcher_chest.png', tintPath: 'textures/catcher_chest.png', tintFactor: 0.88 };
@@ -258,7 +258,7 @@
   const pocket = add(mitt, 'catcher_mitt_pocket', { position: [0, 0, 0.04], children: [] });
 
   const standing = P.snapshotPose(person);
-  let currentTarget = [...REST], motion = null, phase = 'ready';
+  let currentTarget = [...REST], motion = null;
   const lastAppliedTarget = [NaN, NaN, NaN];
   function applyPose(target) {
     P.restorePose(person, standing);
@@ -288,14 +288,12 @@
     if (!Array.isArray(target) || target.length < 2 || !Number.isFinite(target[0]) || !Number.isFinite(target[1])) return;
     motion = { kind: 'catch', from: [...currentTarget], to: [target[0], target[1], 0.50],
       start: nowSec(), duration: Math.max(0.001, Number.isFinite(duration) ? duration : 0.45) };
-    phase = 'tracking';
   }
   function resetMitt() {
     motion = { kind: 'reset', from: [...currentTarget], to: [...REST], start: nowSec(), duration: 0.4 };
-    phase = 'recovering';
   }
   function resetPose() {
-    motion = null; currentTarget = [...REST]; phase = 'ready'; applyPose(currentTarget);
+    motion = null; currentTarget = [...REST]; applyPose(currentTarget);
   }
   function update(timeSec = nowSec()) {
     if (!Number.isFinite(timeSec)) timeSec = nowSec();
@@ -304,15 +302,13 @@
       const t = clamp(elapsed / motion.duration);
       currentTarget = lerpVec3(motion.from, motion.to, smoothstep(t));
       if (motion.kind === 'reset') {
-        if (t >= 1) { motion = null; phase = 'ready'; }
+        if (t >= 1) motion = null;
       } else if (t >= 1) {
         const impact = elapsed - motion.duration;
         currentTarget = [...motion.to];
         if (impact < 0.06) {
-          phase = 'receiving';
           currentTarget[2] += 0.04 * smoothstep(clamp(impact / 0.06));
         } else if (impact < 0.18) {
-          phase = 'framing';
           const e = smoothstep(clamp((impact - 0.06) / 0.12));
           currentTarget[0] -= Math.sign(motion.to[0]) * Math.min(Math.abs(motion.to[0]), 0.02) * e;
           currentTarget[1] += clamp(0.85 - motion.to[1], -0.02, 0.02) * e;
@@ -320,7 +316,7 @@
         } else {
           currentTarget[0] -= Math.sign(motion.to[0]) * Math.min(Math.abs(motion.to[0]), 0.02);
           currentTarget[1] += clamp(0.85 - motion.to[1], -0.02, 0.02);
-          motion = null; phase = 'holding';
+          motion = null;
         }
       }
     }
@@ -331,10 +327,9 @@
 
   resetPose();
   window.FIELDER_CATCHER = {
-    node: person, mitt, mask,
+    node: person,
     catchAt, resetMitt, resetPose, update,
     setTeam: (team) => P.wearTeam(person, team),
-    getPhase: () => phase,
     getPocketPosition: () => P.worldPoint(person, pocket),
   };
 })();
