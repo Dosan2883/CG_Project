@@ -80,6 +80,7 @@
     <div class="d-row"><span>세리머니</span>
       <button type="button" data-celebrate="deokjin">덕진 우승</button>
       <button type="button" data-celebrate="wansan">완산 우승</button>
+      <button type="button" data-celebrate="draw">무승부</button>
       <button type="button" data-celebrate="stop">끄기</button>
     </div>
     <div class="d-row"><span>스탯</span><button type="button" data-stats="1">스탯 화면 (예시 기록)</button></div>
@@ -104,6 +105,7 @@
     else if (b.dataset.celebrate) { // 우승 세리머니 (단상 점프 + 폭죽, celebration.js)
       const team = b.dataset.celebrate;
       if (team === 'stop') { G.stopCelebration?.(); say('세리머니 끔'); }
+      else if (team === 'draw') { G.stopCelebration?.(); G.emptyField?.(); say('▶ 무승부: 필드 비움'); }
       else { G.stopCelebration?.(); G.celebrate?.(team); G.cheer?.(1.4, 4); say(`▶ ${G.TEAMS[team].short} 우승 세리머니`); }
     }
     else if (b.dataset.stats) { // 경기 기록 화면을 예시 숫자로 (stats.js)

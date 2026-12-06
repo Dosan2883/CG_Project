@@ -236,6 +236,15 @@
     startedAt = lastTime = null;
   }
 
+  // 무승부: 세리머니 없이 필드를 텅 비움 (야수·포수·심판·투수·타자·주자·덕아웃 사람 모두 숨김)
+  //   다시 시작(newGame → stopCelebration)하면 원래대로
+  function emptyField() {
+    active = false;
+    podiumRoot.visible = false;
+    for (const p of pool) p.node.visible = false;
+    setFieldPlayersVisible(false);
+  }
+
   function stopCelebration() {
     active = false;
     podiumRoot.visible = false;
@@ -295,5 +304,5 @@
     update(timeSec);
   };
 
-  Object.assign(G, { celebrate, stopCelebration });
+  Object.assign(G, { celebrate, stopCelebration, emptyField });
 })();

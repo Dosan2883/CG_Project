@@ -191,11 +191,12 @@
     const playSlam = () => {
       if (sounded || !root.classList.contains('closed')) return; // 이미 닫기를 눌렀으면 소리 안 냄
       sounded = true;
-      G.sfx?.('catch');
-      G.sfx?.('crack', { power: 0.55 });
+      G.sfx?.('gate'); // 철문이 쾅 닫히는 묵직한 소리
     };
     door.addEventListener('transitionstart', (e) => {
-      if (e.target === door && e.propertyName === 'transform') later(Math.max(0, CLOSE_MS - lagMs), playSlam);
+      if (e.target !== door || e.propertyName !== 'transform') return;
+      G.sfx?.('gateSlide', { duration: CLOSE_MS / 1000 }); // 문이 밀려오는 우르릉
+      later(Math.max(0, CLOSE_MS - lagMs), playSlam);
     }, { once: true });
     // 흔들림·빛은 문 애니메이션이 실제로 끝나는 순간에 (타이머 오차 없이). 소리가 아직이면 같이
     let slammed = false;
