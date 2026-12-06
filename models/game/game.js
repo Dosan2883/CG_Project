@@ -9,6 +9,7 @@
   if (!G || !pb) return;
   const { RULES, ZONES, ZONE, rand, randInt, weighted, wait, cellName, ballTarget } = G;
   const { SWING_LEAD, paintZones, startSwing, cheer, flashScoreboard, flashLights, hitFlight, resetBall, hideBall, toast, log, render } = G;
+  const sfx = (name, opts) => G.sfx?.(name, opts); // 효과음 (effects.js)
   const fielders = window.FIELDERS; // fielders/index.js (포수·심판·야수)
 
   // 한 번의 투구가 끝난 뒤: 결과 문구를 보여 주는 시간 → 공을 숨긴 뒤 다음 입력까지 쉬는 시간 (밀리초)
@@ -17,6 +18,8 @@
 
   // ------------------------------------------------------------------
   // 1) 게임 상태
+  //   팀 기록 한 벌: 득점·안타(1루타·2루타·홈런)·볼넷·삼진·수비 아웃(친 공이 잡힘)·파울·던진 공 수
+  const emptyStats = () => ({ runs: 0, hits: 0, singles: 0, doubles: 0, homeruns: 0, walks: 0, strikeouts: 0, fieldOuts: 0, fouls: 0, pitches: 0 });
   // ------------------------------------------------------------------
   const state = {};
   function newGame() {
@@ -28,6 +31,8 @@
       teams: null,               // { me: 'deokjin' | 'wansan', cpu: 나머지 } (rules.js의 TEAMS 키)
       score: { cpu: 0, me: 0 },
       hits: { cpu: 0, me: 0 },   // 안타 수 (1루타·2루타·홈런, 전광판 H 칸)
+      // 팀별 기록 (경기 끝나고 스탯 화면, stats.js). 타격 기록은 공격할 때, pitches는 그 팀이 던진 공 수
+      stats: { cpu: emptyStats(), me: emptyStats() },
       line: { cpu: Array(RULES.innings).fill(null), me: Array(RULES.innings).fill(null) },
       balls: 0, strikes: 0, outs: 0,
       bases: [false, false, false],
@@ -91,8 +96,11 @@
   // ------------------------------------------------------------------
   // 2) 득점과 진루
   // ------------------------------------------------------------------
+  const stat = (key, n = 1) => { state.stats[battingTeam()][key] += n; }; // 공격 팀 기록 올리기
+  const pitchedBy = () => (battingTeam() === 'me' ? 'cpu' : 'me');          // 지금 던지는 팀
   function scoreRuns(n) {
     if (n <= 0) return;
+    stat('runs', n);
     const team = battingTeam();
     state.score[team] += n;
     state.line[team][state.inning - 1] += n;
@@ -151,9 +159,11 @@
     const travel = pb.pitchDuration;
     const start = G.nowSec();
     pb.triggerPitch(target, travel, start);
+    state.stats[pitchedBy()].pitches++;
+    sfx('pitch', { duration: travel });
     fielders?.catchAt(target, travel);
     if (swingZone != null) startSwing(swingZone, travel, start); // 공 도착과 CPU 스윙의 임팩트를 맞춤
-    await wait(travel * 1000 + 80);
+    await wait(travel * 1000); // 공이 도착하는 순간 (맞히면 바로 그 자리에서 타구가 출발)
 
     // 도착 후 상대(CPU)의 선택을 보여줌: 내 칸 노랑, CPU 칸 빨강, 맞힌 칸 초록
     const marks = {};
@@ -171,6 +181,7 @@
     const swingText = swingZone == null ? '타자 안 휘두름'
       : `스윙 ${cellName(swingZone)}${readTag}`;
 
+    if (!contact) sfx('catch'); // 포수 미트에 "팡"
     if (swingZone == null) {
       if (takeCall === 'strike') await addStrike(`${who} · ${swingText} → 스트라이크`);
       else await addBall(`${who} · ${swingText} → 볼`);
@@ -229,7 +240,15 @@
     log('공이 온다! 타이밍에 맞춰 스윙 (F)');
     render();
     pb.triggerPitch(target, travel, start);
+    state.stats[pitchedBy()].pitches++;
+    sfx('pitch', { duration: travel });
     fielders?.catchAt(target, travel);
+    // 배트에 맞지 않으면 미트 소리. 맞힐 수 있는 가장 늦은 스윙(도착 + 0.06초)까지 기다렸다가 판단
+    const pitchWindow = state.swingWindow;
+    setTimeout(() => {
+      const r = pitchWindow.result;
+      if (!(r?.hit && r.kind !== 'strike')) sfx('catch');
+    }, (travel + Math.max(0.02, lastWindow() - SWING_LEAD)) * 1000);
 
     // 공이 도착하고, 늦게 누를 수 있는 시간까지 기다림
     await wait((travel + lastWindow() + 0.05) * 1000);
@@ -241,11 +260,20 @@
   }
 
   // 스윙 버튼(F): 공이 날아오는 동안 한 번만. 누른 순간 배트를 휘두름
+  //   누른 순간 타이밍 오차와 결과를 정하고, 배트가 공 위치를 지나는 순간(SWING_LEAD초 뒤) 바로 타구를 출발시킴
+  //   → 공이 홈플레이트에 멈춰 있다가 뒤늦게 날아가지 않고, 배트에 맞은 그 자리에서 튀어 나감
   function pressSwing() {
     const w = state.swingWindow;
     if (state.batPhase !== 'pitch' || !w || w.press != null) return;
     w.press = G.nowSec();
     startSwing(w.zone, SWING_LEAD, w.press); // 누른 뒤 SWING_LEAD초에 배트가 공 위치를 지남
+    const error = w.press + SWING_LEAD - w.arrival; // 음수 = 빠름, 양수 = 늦음
+    const hit = B.windows.find((win) => Math.abs(error) <= win.within) ?? null;
+    const kind = hit ? weighted(hit.odds) : null;
+    w.result = { error, hit, kind };
+    if (hit && kind !== 'strike') {
+      setTimeout(() => { w.launched = launchHit(kind, hit.key === 'perfect' ? 1.4 : 1); }, SWING_LEAD * 1000);
+    }
     render();
   }
 
@@ -259,8 +287,7 @@
       else await addBall(`${who} · 스윙 안 함 → 볼`);
       return;
     }
-    const error = w.press + SWING_LEAD - w.arrival; // 음수 = 빠름, 양수 = 늦음
-    const hit = B.windows.find((win) => Math.abs(error) <= win.within) ?? null;
+    const { error, hit, kind } = w.result; // pressSwing에서 정한 결과
     state.lastSwing = { ...w, error, window: hit };
     render();
     const ms = Math.round(Math.abs(error) * 1000);
@@ -270,7 +297,6 @@
       await addStrike(`${who} · 스윙 (${timingText}) → 헛스윙 스트라이크`);
       return;
     }
-    const kind = weighted(hit.odds);
     const swingText = `${who} · 스윙 (${hit.label}, ${error < 0 ? '-' : '+'}${ms}ms)`;
     if (kind === 'strike') { // 타이밍은 근처였지만 배트에 안 맞음
       paintZones({ [pitchZone]: 'cpu' });
@@ -278,7 +304,7 @@
       return;
     }
     toast(hit.label, '#ffe27a', 900);
-    await ballInPlay(`${swingText} → 맞혔다!`, kind);
+    await ballInPlay(`${swingText} → 맞혔다!`, kind, w.launched);
   }
 
   async function addStrike(message) {
@@ -286,6 +312,7 @@
     state.strikes++;
     fielders?.callStrike(); // 주심 스트라이크 콜
     if (state.strikes >= 3) {
+      stat('strikeouts');
       log(`${message} · 삼진 아웃!`);
       toast('삼진 아웃!', '#ff8a8a');
       cheer(0.9, 2.2);
@@ -301,6 +328,7 @@
     fielders?.receiveBall();
     state.balls++;
     if (state.balls >= 4) {
+      stat('walks');
       const runs = walk();
       log(`${message} · 볼넷 출루${runsText(runs)}`);
       toast(`볼넷!${runsText(runs)}`, '#8affb0');
@@ -327,14 +355,35 @@
     }
   }
 
+  // 타구 출발: 배트에 맞는 순간 부름 → "딱" 소리·함성, 공이 그 자리에서 날아감
+  //   1·2루타는 수비 성공 여부를 이때 정해서 야수가 공 떨어지는 곳으로 달려감 (잡으면 공이 굴러가지 않음)
+  //   카메라는 공이 배트를 떠나는 모습을 잠깐 보여 준 뒤(0.35초) 전체 보기로
+  function launchHit(kind, power = 1) {
+    sfx('crack', { power: kind === 'foul' ? power * 0.7 : power });
+    cheer(kind === 'homerun' ? 1.6 : 0.8, kind === 'homerun' ? 4.5 : 2.2);
+    const fielded = kind === 'single' || kind === 'double';
+    const defended = fielded && weighted(RULES.defenseOdds) === 'success';
+    const launched = { kind, defended, chaser: '' };
+    launched.promise = hitFlight(kind, (to, duration) => {
+      if (fielded) launched.chaser = fielders?.chaseBall(to, duration, defended) ?? '';
+    }, { roll: !defended });
+    if (kind === 'homerun') {
+      toast('홈런!!!', '#ffb347');
+      flashScoreboard(5); // 전광판 깜빡임 (낮·밤 모두)
+      flashLights(5);     // 경기장 조명 깜빡임 (밤에만, 낮에는 아무 일 없음)
+    }
+    if (kind !== 'foul') setTimeout(() => window.setCameraPreset?.('overview'), 350);
+    return launched;
+  }
+
   // 공을 맞혔을 때: 파울 / 1루타 / 2루타 / 홈런
-  //   kind를 주지 않으면 RULES.hitOdds로 뽑음 (CPU 타자), 내 타격은 타이밍 결과로 정한 kind를 넘김
-  async function ballInPlay(message, kind = weighted(RULES.hitOdds)) {
-    cheer(0.8, 2.2); // 공을 친 순간 함성
+  //   kind를 주지 않으면 RULES.hitOdds로 뽑음 (CPU 타자), 내 타격은 타이밍 결과로 정한 kind와 이미 출발한 타구(launched)를 넘김
+  async function ballInPlay(message, kind = weighted(RULES.hitOdds), launched = launchHit(kind)) {
     const names = { foul: '파울', single: '1루타', double: '2루타', homerun: '홈런' };
+    await launched.promise;
 
     if (kind === 'foul') {
-      await hitFlight('foul');
+      stat('fouls');
       if (state.strikes < 2) state.strikes++; // 2스트라이크에서는 파울이 카운트되지 않음
       log(`${message} 파울 (${state.strikes}스트라이크)`);
       toast('파울!', '#ffd84a');
@@ -343,15 +392,10 @@
     }
 
     if (kind === 'homerun') {
-      toast('홈런!!!', '#ffb347');
-      flashScoreboard(5); // 전광판 깜빡임 (낮·밤 모두)
-      flashLights(5);     // 경기장 조명 깜빡임 (밤에만, 낮에는 아무 일 없음)
-      cheer(1.6, 4.5);
-      window.setCameraPreset?.('overview');
-      await hitFlight('homerun');
       await wait(600);
       window.setCameraPreset?.(homeCamera());
       state.hits[battingTeam()]++;
+      stat('hits'); stat('homeruns');
       const runs = advance(4);
       log(`${message} 홈런!! ${runs}점 득점!`);
       toast(`홈런!!! ${runs}점`, '#ffb347');
@@ -360,21 +404,18 @@
       return;
     }
 
-    // 1·2루타 타구 → 수비 판정
-    window.setCameraPreset?.('overview');
-    // 수비 성공 여부를 먼저 정해서, 성공이면 야수가 공 떨어지는 곳에 맞춰 도착
-    const defended = weighted(RULES.defenseOdds) === 'success';
-    let chaser = '';
-    await hitFlight(kind, (to, duration) => { chaser = fielders?.chaseBall(to, duration, defended) ?? ''; });
+    // 1·2루타 타구 → 수비 판정 (launchHit에서 정함)
     await wait(500);
     window.setCameraPreset?.(homeCamera());
-    if (defended) {
-      log(`${message} ${names[kind]} 타구 → ${chaser} 수비 성공, 아웃!`);
+    if (launched.defended) {
+      stat('fieldOuts');
+      log(`${message} ${names[kind]} 타구 → ${launched.chaser} 수비 성공, 아웃!`);
       toast('수비 성공! 아웃', '#ff8a8a');
       cheer(1.0, 2.2); // 타자 아웃 함성
       await addOut();
     } else {
       state.hits[battingTeam()]++;
+      stat('hits'); stat(kind === 'single' ? 'singles' : 'doubles');
       const runs = advance(kind === 'single' ? 1 : 2);
       log(`${message} ${names[kind]}!${runsText(runs)}`);
       toast(`${names[kind]}!${runsText(runs)}`, '#8affb0');
@@ -467,11 +508,13 @@
   }
 
   // 키보드 (한글 입력 상태에서도 동작하도록 e.code 사용)
-  //   Q: 마지막 칸으로 다시 던지기(수비) / Enter: 투구 받기(공격) / F: 스윙(공격)
+  //   수비: Q 높게 / W 가운데 / E 낮게 칸으로 던지기
+  //   공격: Enter 투구 받기 / F 스윙
+  const PITCH_KEYS = { KeyQ: 0, KeyW: 1, KeyE: 2 };
   window.addEventListener('keydown', (e) => {
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     if (e.repeat) return;
-    if (e.code === 'KeyQ') onPitchButton(state.lastPitchButton);
+    if (e.code in PITCH_KEYS) onPitchButton(PITCH_KEYS[e.code]);
     else if ((e.code === 'Enter' || e.code === 'NumpadEnter') &&
       !state.busy && !state.over && playerBatting()) {
       e.preventDefault();

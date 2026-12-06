@@ -97,6 +97,87 @@
     return audioCtx;
   }
 
+  // ------------------------------------------------------------------
+  // 4-2) 효과음 (Web Audio 합성, 파일 없음)
+  //   pitch : 공이 날아가는 "휙" — 노이즈를 대역 필터로 걸러 높낮이를 올렸다 내림
+  //   crack : 배트에 맞는 "딱" — 아주 짧은 고음 노이즈 + 금속성 울림 + 낮은 쿵 (power가 클수록 크고 맑게)
+  //   catch : 포수 미트에 들어가는 "팡" — 짧고 둔한 노이즈 + 낮은 울림
+  // ------------------------------------------------------------------
+  function noiseBuffer(ctx, seconds) {
+    const len = Math.max(1, Math.floor(ctx.sampleRate * seconds));
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = arand() * 2 - 1;
+    return buffer;
+  }
+  function envelope(ctx, node, peak, attack, release, now) {
+    node.gain.setValueAtTime(0.0001, now);
+    node.gain.exponentialRampToValueAtTime(peak, now + attack);
+    node.gain.exponentialRampToValueAtTime(0.0001, now + attack + release);
+  }
+  function tone(ctx, out, type, f0, f1, peak, length, now) {
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(f0, now);
+    osc.frequency.exponentialRampToValueAtTime(f1, now + length);
+    const g = ctx.createGain();
+    envelope(ctx, g, peak, 0.002, length, now);
+    osc.connect(g).connect(out);
+    osc.start(now);
+    osc.stop(now + length + 0.02);
+  }
+  function sfx(name, { power = 1, duration = 0.4 } = {}) {
+    try {
+      const ctx = getAudio();
+      const now = ctx.currentTime;
+      const out = ctx.createGain();
+      out.connect(ctx.destination);
+      if (reverb) out.connect(reverb); // 경기장 울림
+      if (name === 'pitch') {
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuffer(ctx, duration + 0.1);
+        const band = ctx.createBiquadFilter();
+        band.type = 'bandpass';
+        band.Q.value = 1.4;
+        band.frequency.setValueAtTime(500, now);
+        band.frequency.exponentialRampToValueAtTime(1800, now + duration * 0.55);
+        band.frequency.exponentialRampToValueAtTime(800, now + duration);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.exponentialRampToValueAtTime(0.22, now + duration * 0.55);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        src.connect(band).connect(g).connect(out);
+        src.start(now);
+      } else if (name === 'crack') {
+        const p = Math.max(0.4, Math.min(1.5, power));
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuffer(ctx, 0.06);
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 1400;
+        const g = ctx.createGain();
+        envelope(ctx, g, 0.9 * p, 0.001, 0.05, now);
+        src.connect(hp).connect(g).connect(out);
+        src.start(now);
+        tone(ctx, out, 'triangle', 1900 * (0.8 + 0.2 * p), 1100, 0.35 * p, 0.12, now); // 배트 울림
+        tone(ctx, out, 'sine', 160, 70, 0.45 * p, 0.09, now);                         // 쿵
+      } else if (name === 'catch') {
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuffer(ctx, 0.07);
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 900;
+        const g = ctx.createGain();
+        envelope(ctx, g, 0.7, 0.001, 0.06, now);
+        src.connect(lp).connect(g).connect(out);
+        src.start(now);
+        tone(ctx, out, 'sine', 230, 110, 0.35, 0.07, now);
+      }
+    } catch (error) {
+      /* 소리는 없어도 게임은 진행 */
+    }
+  }
+
   // strength: 함성 크기(1 = 보통, 1.6 = 홈런), duration: 길이(초)
   function cheer(strength = 1, duration = 2.5) {
     try {
@@ -287,12 +368,15 @@
   // ------------------------------------------------------------------
   // 펜스까지 거리 (stadium_model.js의 fenceRadius(θ)는 함수: 좌우 폴 100m, 중앙 122m)
   const fenceAt = (theta) => (typeof info.fenceRadius === 'function' ? info.fenceRadius(theta) : 110);
-  let flight = null; // { start, duration, from, to, apex }
+  let flight = null; // { start, duration, from, to, apex, roll }
 
   // kind: foul | single | double | homerun
   // onLaunch(to, duration): 공이 떨어질 곳이 정해지면 호출 (수비수 달리기용)
-  // 공이 다 날아가면 끝나는 Promise를 돌려줌
-  function hitFlight(kind, onLaunch) {
+  // roll: 떨어진 뒤 두세 번 튀며 굴러가게 (수비에 잡히거나 홈런이면 false)
+  // 공이 떨어지면(굴러가기 전) 끝나는 Promise를 돌려줌
+  //   자연스럽게 보이도록: 배트에 맞은 그 자리에서 바로 출발(홈플레이트로 순간이동하지 않음),
+  //   처음엔 빠르고 점점 느려지는 가로 속도(공기 저항 느낌), 떨어진 뒤 튀며 굴러감
+  function hitFlight(kind, onLaunch, { roll = true } = {}) {
     const side = rand() < 0.5 ? -1 : 1;
     const plans = {
       foul: { angle: side * (52 + rand() * 25) * DEG, dist: 25 + rand() * 25, apex: 12 + rand() * 10, endY: 0.1, duration: 1.6 },
@@ -302,21 +386,43 @@
     };
     const p = plans[kind];
     if (kind === 'homerun') p.dist = fenceAt(p.angle) + 25; // 펜스 너머 관중석
-    pb.finishPitch();
-    const from = [...pb.ball.position];
+    const from = [...pb.ball.position]; // 배트에 맞은 순간의 공 위치
+    pb.finishPitch();                    // 투구 비행을 멈춤 (공을 도착점으로 옮기므로 위치를 되돌림)
+    pb.ball.position = from;
     const to = [Math.sin(p.angle) * p.dist, p.endY, -Math.cos(p.angle) * p.dist];
-    flight = { start: nowSec(), duration: p.duration, from, to, apex: p.apex };
+    const rolls = roll && kind !== 'homerun';
+    flight = {
+      start: nowSec(), duration: p.duration, from, to, apex: p.apex,
+      roll: rolls ? { dir: [Math.sin(p.angle), -Math.cos(p.angle)], dist: kind === 'single' ? 10 + rand() * 6 : 6 + rand() * 5, duration: 1.1 } : null,
+    };
     onLaunch?.(to, p.duration);
     return wait(p.duration * 1000);
   }
   function updateFlight(dt) {
     if (!flight) return;
-    const t = Math.min((clock - flight.start) / flight.duration, 1);
-    const pos = lerpVec3(flight.from, flight.to, t);
-    pos[1] += 4 * t * (1 - t) * flight.apex;
-    pb.ball.position = pos;
-    pb.ball.rotation[0] += dt * 25;
-    if (t >= 1) flight = null;
+    const elapsed = clock - flight.start;
+    const t = Math.min(elapsed / flight.duration, 1);
+    if (t < 1 || !flight.roll) {
+      // 가로: 처음 빠르고 점점 느려짐 / 세로: 포물선 (출발 높이 → 떨어지는 높이)
+      const h = 1 - Math.pow(1 - t, 1.35);
+      const pos = lerpVec3(flight.from, flight.to, h);
+      pos[1] = flight.from[1] + (flight.to[1] - flight.from[1]) * t + 4 * t * (1 - t) * flight.apex;
+      pb.ball.position = pos;
+      pb.ball.rotation[0] += dt * 30;
+      if (t >= 1) flight = null;
+      return;
+    }
+    // 떨어진 뒤: 두세 번 작게 튀면서 굴러가다 멈춤
+    const u = Math.min((elapsed - flight.duration) / flight.roll.duration, 1);
+    const along = flight.roll.dist * (1 - Math.pow(1 - u, 2));
+    const bounce = Math.abs(Math.sin(u * Math.PI * 3)) * (1 - u) * (1 - u) * 1.4;
+    pb.ball.position = [
+      flight.to[0] + flight.roll.dir[0] * along,
+      0.12 + bounce,
+      flight.to[2] + flight.roll.dir[1] * along,
+    ];
+    pb.ball.rotation[0] += dt * 20 * (1 - u);
+    if (u >= 1) flight = null;
   }
   // 플레이가 끝나면 공을 숨김 (필드·홈플레이트·관중석에 공이 남지 않게)
   //   다음 투구 때 투수 모션에서 공을 다시 표시합니다.
@@ -349,7 +455,7 @@
   const boardArea = { center: boardCenter, size: boardSize };
 
   Object.assign(G, {
-    board: boardArea, getAudio, setZoneSplit, paintZones, showRunners, cheer,
+    board: boardArea, getAudio, sfx, setZoneSplit, paintZones, showRunners, cheer,
     flashScoreboard, flashLights, hitFlight, resetBall, hideBall,
     SWING_LEAD: pb.swingLead,
     startSwing: (zone, contactInSec, start) => pb.startSwing(ZONES[zone].target, contactInSec, start),

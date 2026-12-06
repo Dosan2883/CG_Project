@@ -19,9 +19,16 @@
   const later = (sec, fn) => timers.push(setTimeout(fn, sec * 1000));
   function stopAll() {
     while (timers.length) clearTimeout(timers.pop());
+    G.hideBall?.(); // 날아가던 타구도 멈춤 (다음 투구와 겹치지 않게)
   }
 
-  // 투구 모션: 와인드업 → 릴리스 → 공이 zone 칸으로 날아감 → 잠시 뒤 공 숨김
+  // 효과음 (effects.js의 sfx): 투구 "휙", 배트 "딱", 미트 "팡", 배트 휘두르는 바람 소리
+  const sfx = (name, opts) => G.sfx?.(name, opts);
+  const SWING_CONTACT = 0.58; // 스윙만 할 때: 누른 뒤 배트가 공 높이를 지나기까지 (초)
+  const swish = (contactIn) => later(Math.max(0, contactIn - 0.15), () => sfx('pitch', { duration: 0.28 }));
+
+  // 투구 모션: 와인드업 → 릴리스("휙") → 공이 zone 칸으로 날아감
+  //   스윙 없이: 포수 미트에 "팡" / 투구 + 스윙: 배트에 "딱" 하고 공이 날아감 → 잠시 뒤 공 숨김
   function debugPitch(zone = 1, thenSwing = false) {
     stopAll();
     pb.resetPose();
@@ -31,17 +38,25 @@
       const start = G.nowSec();
       const target = ZONES[zone].target;
       pb.triggerPitch(target, TRAVEL, start);
-      window.FIELDERS?.catchAt(target, TRAVEL);
-      later(TRAVEL, () => window.FIELDERS?.receiveBall());
-      if (thenSwing) pb.startSwing(target, TRAVEL, start); // 공이 도착하는 순간 배트가 공 위치를 지나도록
-      later(TRAVEL + 1.4, () => { pb.finishPitch(); pb.ball.visible = false; window.FIELDERS?.resetMitt(); });
+      sfx('pitch', { duration: TRAVEL });
+      if (thenSwing) {
+        pb.startSwing(target, TRAVEL, start); // 공이 도착하는 순간 배트가 공 위치를 지나도록
+        swish(TRAVEL);
+        later(TRAVEL, () => { sfx('crack'); G.hitFlight?.('double'); });
+        later(TRAVEL + 3.2, () => { pb.finishPitch(); pb.ball.visible = false; });
+      } else {
+        window.FIELDERS?.catchAt(target, TRAVEL);
+        later(TRAVEL, () => { sfx('catch'); window.FIELDERS?.receiveBall(); });
+        later(TRAVEL + 1.4, () => { pb.finishPitch(); pb.ball.visible = false; window.FIELDERS?.resetMitt(); });
+      }
     });
   }
 
-  // 스윙 모션: 지금 바로 zone 높이로 휘두름
+  // 스윙 모션: 지금 바로 zone 높이로 휘두름 (배트 바람 소리)
   function debugSwing(zone = 1) {
     debugReset();
-    pb.startSwing(ZONES[zone].target, 0.58);
+    pb.startSwing(ZONES[zone].target, SWING_CONTACT);
+    swish(SWING_CONTACT);
   }
 
   function debugReset() {
@@ -67,6 +82,7 @@
       <button type="button" data-celebrate="wansan">완산 우승</button>
       <button type="button" data-celebrate="stop">끄기</button>
     </div>
+    <div class="d-row"><span>스탯</span><button type="button" data-stats="1">스탯 화면 (예시 기록)</button></div>
     <div class="d-row"><button type="button" data-back="1">← 처음으로</button></div>
   `;
   overlay.append(panel);
@@ -88,9 +104,20 @@
     else if (b.dataset.celebrate) { // 우승 세리머니 (단상 점프 + 폭죽, celebration.js)
       const team = b.dataset.celebrate;
       if (team === 'stop') { G.stopCelebration?.(); say('세리머니 끔'); }
-      else { G.stopCelebration?.(); G.celebrate?.(team); say(`▶ ${G.TEAMS[team].short} 우승 세리머니`); }
+      else { G.stopCelebration?.(); G.celebrate?.(team); G.cheer?.(1.4, 4); say(`▶ ${G.TEAMS[team].short} 우승 세리머니`); }
+    }
+    else if (b.dataset.stats) { // 경기 기록 화면을 예시 숫자로 (stats.js)
+      G.showStats?.({
+        teams: { me: 'deokjin', cpu: 'wansan' }, order: 'defense', inning: 5, score: { me: 5, cpu: 3 },
+        stats: {
+          me: { runs: 5, hits: 8, singles: 5, doubles: 2, homeruns: 1, walks: 3, strikeouts: 4, fieldOuts: 7, fouls: 10, pitches: 68 },
+          cpu: { runs: 3, hits: 6, singles: 4, doubles: 1, homeruns: 1, walks: 2, strikeouts: 6, fieldOuts: 5, fouls: 7, pitches: 74 },
+        },
+      });
+      say('▶ 스탯 화면 (예시)');
     }
     else if (b.dataset.back) { // 처음으로: 패널을 바로 닫고 시작 화면으로
+      G.hideStats?.();
       G.stopCelebration?.();
       debugReset();
       panel.style.display = 'none';

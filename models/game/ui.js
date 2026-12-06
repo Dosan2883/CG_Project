@@ -69,9 +69,11 @@
       </div>`;
   }
 
+  // 수비 칸 버튼: Q 높게 / W 가운데 / E 낮게 (키보드로도 던짐)
+  const PITCH_KEY_LABELS = ['Q', 'W', 'E'];
   function gridHtml(state) {
     return `<div class="g-grid">${ZONES.map((zone, b) =>
-      `<button type="button" data-b="${b}" class="${b === state.lastPitchButton ? 'last' : ''}">${b + 1} · ${zone.label}</button>`).join('')}</div>`;
+      `<button type="button" data-b="${b}" class="${b === state.lastPitchButton ? 'last' : ''}"><b>${PITCH_KEY_LABELS[b]}</b> · ${zone.label}</button>`).join('')}</div>`;
   }
 
   // 오른쪽 입력 패널: 수비면 칸 버튼, 공격이면 휘두르기/안 휘두르기 버튼, 경기 끝이면 다시 시작
@@ -81,13 +83,14 @@
     if (state.over) {
       const { me, cpu } = state.score;
       panelEl.innerHTML = `<div class="g-title">경기 종료<br><b class="g-final-score">나 ${me} : ${cpu} CPU</b></div>
+        <button type="button" class="g-big g-take" data-act="stats">스탯 보기</button>
         <button type="button" class="g-big g-swing" data-act="restart">다시 시작</button>`;
     } else if (state.choosing) {
       panelEl.innerHTML = ''; // 타이틀·팀 고르기 화면(intro.js)이 대신 보임
     } else if (!G.playerBatting()) {
       // 수비: 3칸 중 던질 칸 (확률은 일부러 보여 주지 않음)
       panelEl.innerHTML = `<div class="g-title">수비 · 던질 칸을 고르세요</div>${gridHtml(state)}
-        <div class="g-hint">Q: 마지막 칸으로 다시 던지기</div>`;
+        <div class="g-hint">키보드: Q 높게 · W 가운데 · E 낮게</div>`;
     } else {
       // 공격(타이밍): 투구 받기 → 공이 오면 스윙
       const phase = state.batPhase;
@@ -114,6 +117,7 @@
     }
     const act = button.dataset.act;
     if (act === 'restart') G.newGame();
+    else if (act === 'stats') G.showStats?.(); // 경기 기록 화면 (stats.js)
     else if (act === 'request') G.requestPitch();
     else if (act === 'swing') G.pressSwing();
   });
