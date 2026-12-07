@@ -1,6 +1,6 @@
-# ⚾ 컴퓨터그래픽스 텀 프로젝트 — WebGL 3D 인터랙티브 야구 경기
+# ⚾ HIT AND RUN — 컴퓨터그래픽스 텀 프로젝트 (WebGL 3D 인터랙티브 야구 경기)
 
-수업에서 학습한 **순수 WebGL(WebGL1)과 GLSL 셰이더**만을 사용해 구현한 3D 인터랙티브 야구 경기 시뮬레이션입니다. (`덕진 Computers` vs `완산 AIs`, 5이닝 경기)
+수업에서 학습한 **순수 WebGL(WebGL1)과 GLSL 셰이더**만을 사용해 구현한 3D 인터랙티브 야구 경기 시뮬레이션입니다. 게임 이름은 **HIT AND RUN**이며, 경기장 `덕진 중앙처리장`에서 `덕진 Computers`와 `완산 AIs`가 5이닝 경기를 치릅니다.
 
 이 문서는 현재 코드베이스를 **① 프로젝트 필수 요구사항 대응 부분**, **② 요구사항 외 확장·자유 기능 및 고급 렌더링 부분**, **③ 개발·문서 전용 보조 파일**로 구분해 설명합니다.
 
@@ -14,7 +14,7 @@
 - **팀 구성 및 역할 분담 (3인)**
   - **역할 1**: 경기장·도시·산·관중 모델링, 시간대별 조명·그림자·안개·빛 번짐, 카메라 프리셋·자유 이동·공 추적 (`models/stadium_camera/`)
   - **역할 2**: 투수·타자·포수·야수·심판·주자 계층 인체 모델링, 팀 틴트 유니폼·장비 텍스처, 스플라인·FK/IK 모션 (`models/pitcher_batter/`, `models/fielders/`)
-  - **역할 3**: 5이닝 야구 경기 규칙·CPU AI, 타이밍 타격·3D 스트라이크존·전광판·덕아웃·우승 세리머니, Web Audio 효과음 및 UI (`models/game/`)
+  - **역할 3**: 5이닝 야구 경기 규칙·CPU AI, 타이밍 타격·3D 스트라이크존·전광판·덕아웃·우승 세리머니, 경기 기록(스탯) 화면·경기장 이름 간판, Web Audio 효과음 및 UI (`models/game/`)
 
 ### 1.2 실행 방법
 브라우저에서 팀 유니폼 텍스처를 Canvas로 합성해 WebGL에 업로드하므로, `file://` 직접 열기 대신 **프로젝트 루트 폴더에서 로컬 HTTP 서버**를 실행해 `index.html`을 엽니다.
@@ -34,12 +34,13 @@ python -m http.server 8000
 | --- | --- | --- | --- |
 | **경기 (수비)** | 화면 존 버튼 클릭 / `R` `T` `Y` | 선택한 스트라이크존에 투구 (`R` 높게 · `T` 가운데 · `Y` 낮게) | `models/game/ui.js`, `models/game/game.js` |
 | **경기 (공격)** | `Enter` / `F` | `Enter`: 투구 요청 / `F`: 타이밍 바에 맞춰 스윙 | `models/game/game.js` |
+| **경기 기록(스탯)** | 화면 오른쪽 위 `기록 (Tab)` 버튼 / `Tab` / `Esc` | 경기 중·경기 종료 후 언제든 팀별 기록 화면 열기·닫기 (`Esc`·`닫기` 버튼은 닫기만). 공이 움직이는 중에는 열리지 않고, 열려 있는 동안에는 `Tab`·`Esc` 외 모든 키(투구·스윙·카메라)를 막음 | `models/game/stats.js`, `models/game/ui.js` |
 | **카메라 시점** | 숫자 키 `1`~`6` 또는 상단 버튼 | `1` 투수 뒤 · `2` 포수 뒤 · `3` 네트 위 · `4` 오른쪽 폴대 · `5` 왼쪽 폴대 · `6` 3루 관중석 | `models/stadium_camera/camera.js` |
 | **카메라 모드** | 숫자 키 `7`, `8`, `9`, `0` | `7` 자동(게임 시점) · `8` 공 따라가기 · `9` 자유 카메라 · `0` 카메라 멈춤 | `models/stadium_camera/camera.js` |
 | **자유 카메라 이동** | `W`/`A`/`S`/`D`, `E`/`C`, `Shift`, 방향키 | 전후좌우 이동, `E`/`C` 상하 이동, `Shift` 3배 가속, 방향키 시점 회전 (`9` 자유 모드) | `models/stadium_camera/camera.js` |
 | **마우스 시점 조작** | 캔버스 드래그 / 휠 | 프리셋 모드: 오빗 회전·줌 / 자유 모드: 시선 회전·전후 이동 | `models/stadium_camera/camera.js` |
 | **시간대 · 조명** | 상단 시간 슬라이더 / 낮·밤 버튼 | `05:00`~`23:00` 연속 시간 조절 및 낮(`14:00`)/밤(`21:00`) 전환 | `models/stadium_camera/lighting.js` |
-| **디버깅 모드** | 타이틀 `디버깅` 버튼 → 우측 하단 패널 | 경기 없이 코스별 투구·스윙, 투구+스윙(가운데), 덕진/완산 우승 세리머니 즉시 재생 및 `← 처음으로` 복귀 | `models/game/intro.js`, `models/game/debug.js` |
+| **디버깅 모드** | 타이틀 `디버깅` 버튼 → 우측 하단 패널 | 경기 없이 코스별 투구·스윙, 투구+스윙(가운데), 덕진/완산 우승 세리머니·무승부(빈 필드), 예시 기록으로 스탯 화면 즉시 재생 및 `← 처음으로` 복귀 (투구·포구·타격 효과음 포함) | `models/game/intro.js`, `models/game/debug.js` |
 
 ---
 
@@ -51,11 +52,11 @@ python -m http.server 8000
 | --- | --- | --- |
 | **1. N개(3개) 이상 객체 구성**<br />(Ch.03 모델링) | 기본 도형(`box`, `plane`, `quad`, `cylinder`, `sphere`, `sphereMedium`, `sphereLow`)과 정점·법선·UV·인덱스 기반 커스텀 메쉬로 경기장, 주변 도시·산, 관중, 투수·타자·야구공, 포수·야수 7명·심판 4명·주자 3명, 덕아웃 인물, 전광판, 우승 단상·폭죽 구성 | `common/primitives.js`<br />`common/provided_sphere_data.js`<br />`models/stadium_camera/stadium_model.js`<br />`models/pitcher_batter/models.js`<br />`models/fielders/*.js` |
 | **2. 계층적 변환 활용**<br />(Ch.04 좌표계와 변환) | `SCENE_MODELS` 트리 순회 시 부모의 `position`·`rotation(Y→X→Z)`·`scale`을 자식에 누적 곱셈하고, 로컬 도형 크기·중심 이동은 `meshOffset`·`meshScale`로 분리해 비균등 스케일 왜곡 방지.<br />- 인체 계층: `root` → `pelvis` → `torso` → `neck` → `head` → 모자/헬멧, `torso` → `shoulder` → `elbow` → `hand` → 글러브/배트/미트, `pelvis` → `hip` → `knee` → `shoe`<br />- 구장 계층: `stadium_root` → 조명탑·`stadium_crowd` → `stadium_crowd_0..7` | `common/matrix.js`<br />`common/app.js` (`computeJointWorldMatrix`, `computeMeshMatrix`, `collectMeshes`)<br />`models/pitcher_batter/models.js`<br />`models/fielders/parts.js` |
-| **3. 키보드 입력 반응 동작** | - 경기 조작: `R`/`T`/`Y`(투구), `Enter`(투구 요청), `F`(스윙) 입력으로 투구·타격 애니메이션 및 경기 진행 제어<br />- 카메라 조작: `1`~`0` 시점/모드 전환, `WASD`/`E`/`C`/`Shift`/방향키로 자유 이동 및 회전<br />- 한글 IME 대응(`e.code`), 입력 요소 포커스 시 무시, 두 리스너 간 키 충돌 없음 | `models/game/game.js`<br />`models/stadium_camera/camera.js` |
+| **3. 키보드 입력 반응 동작** | - 경기 조작: `R`/`T`/`Y`(투구), `Enter`(투구 요청), `F`(스윙) 입력으로 투구·타격 애니메이션 및 경기 진행 제어, `Tab`/`Esc`로 경기 기록 화면 열기·닫기<br />- 카메라 조작: `1`~`0` 시점/모드 전환, `WASD`/`E`/`C`/`Shift`/방향키로 자유 이동 및 회전<br />- 한글 IME 대응(`e.code`), 입력 요소 포커스 시 무시, 두 리스너 간 키 충돌 없음(투구 키 `R`/`T`/`Y`는 자유 카메라의 `W`·`E`와 겹치지 않게 배정) | `models/game/game.js`<br />`models/stadium_camera/camera.js` |
 | **4. 이미지 텍스처링**<br />(Ch.08 UV · Filtering) | - `textures/`의 **이미지 19종 전원 실사용**: 유니폼·바지·모자·헬멧·장갑·배트·피부·야구공·포수 장비 3종·팀 로고/엠블럼 4종·아파트·산<br />- 기본 도형 UV, 2×2 유니폼 아틀라스 UV(`atlasUV`), 포수 레그가드 크롭 UV(`cropUV`), 산 능선/아파트 층수 매핑 UV, 전광판 글자 아틀라스 UV 적용<br />- WebGL 텍스처 설정: `UNPACK_FLIP_Y_WEBGL = true`, `TEXTURE_MIN/MAG_FILTER = gl.LINEAR`, `TEXTURE_WRAP_S/T = gl.CLAMP_TO_EDGE` (NPOT 이미지·Canvas 아틀라스 경계 번짐 방지) | `common/app.js` (`createTexture`, `uploadTexture`, `getOrCreateTexture`)<br />`common/texture_utils.js`<br />`models/pitcher_batter/uniforms.js`<br />`models/stadium_camera/city.js`<br />`models/game/scoreboard.js` |
 | **5. 라이팅 — Phong 모델**<br />(Ch.09 라이팅 · Ch.06 셰이더) | - 프래그먼트 셰이더에서 **Blinn-Phong**(`ambient + diffuse + specular`) 계산 수행 (`normal`, `lightDir`, `viewDir`, `halfDir`)<br />- 객체 재질별 `specular`/`shininess` 차등 적용: 헬멧(`0.9/64`, `0.85/56`), 포수·심판 철망 마스크(`0.70/48`), 외야 지붕·유리·조명탑 기둥(`1.2~1.5/28~48`), 포수 레그가드(`0.55/38`), 야구공(`0.25/24`), 가죽 글러브·미트(`0.18~0.20/14~16`), 잔디·흙·유니폼 천(`0`) | `common/app.js` (`vertexShaderSource`, `fragmentShaderSource`, `blinnPhong`)<br />`models/stadium_camera/mesh_builder.js` (`MATERIALS`)<br />`models/stadium_camera/lighting.js`<br />`models/pitcher_batter/models.js`<br />`models/fielders/parts.js` |
 | **6. 시점 전환 / 카메라 이동**<br />(Ch.05 MVP 변환) | `perspective()`·`lookAt()`으로 View·Projection 행렬 계산. 8개 시점 프리셋(버튼 6종 + `batter`·`overview`), 마우스 오빗/줌, 자유 비행 카메라(`WASD`/`E`/`C`/방향키), 공 자동 추적 및 폴대 카메라 자동 망원 FOV 줌 제공 | `common/matrix.js` (`perspective`, `lookAt`)<br />`common/app.js` (`drawScene`)<br />`models/stadium_camera/camera.js` |
-| **7. 개인별 자유 기능 (3인 3종+)** | 기본 필수 조건과 중복되지 않는 팀원별 고유 확장 기능:<br />- **역할 1**: 연속 시간대(05:00~23:00) 태양 궤적·조명 전환, 야간 조명탑·지붕 보조 점광원 8개 및 빌보드 빛 번짐, 실시간 그림자 맵·안개, 8그룹 관중 파도 응원, 구장 외곽 도시·산·아파트 야경<br />- **역할 2**: Catmull-Rom 스플라인 + 운동 사슬(Kinetic Chain) 투구·타격 애니메이션, 2-본 해석적 IK 및 발바닥 접지 보정, 포수 5단계 포구·프레이밍 FSM·야수 타구 추격·심판 스트라이크 콜, Canvas 곱셈 합성 팀 틴트 유니폼<br />- **역할 3**: 5이닝 야구 경기 규칙 엔진 및 플레이어 습관 분석 CPU AI, 타이밍 바 타격·3D 스트라이크존·실시간 3D 전광판, Web Audio API 절차적 관중 함성·폭죽 사운드 합성, 3D 투영 팀 선택 인트로 및 우승 단상·폭죽 세리머니 | 역할 1: `lighting.js`, `city.js`, `crowd.js`, `camera.js`<br />역할 2: `motion.js`, `uniforms.js`, `fielders/*.js`<br />역할 3: `models/game/*.js` |
+| **7. 개인별 자유 기능 (3인 3종+)** | 기본 필수 조건과 중복되지 않는 팀원별 고유 확장 기능:<br />- **역할 1**: 연속 시간대(05:00~23:00) 태양 궤적·조명 전환, 야간 조명탑·지붕 보조 점광원 8개 및 빌보드 빛 번짐, 실시간 그림자 맵·안개, 8그룹 관중 파도 응원, 구장 외곽 도시·산·아파트 야경<br />- **역할 2**: Catmull-Rom 스플라인 + 운동 사슬(Kinetic Chain) 투구·타격 애니메이션, 2-본 해석적 IK 및 발바닥 접지 보정, 포수 5단계 포구·프레이밍 FSM·야수 타구 추격·심판 스트라이크 콜, Canvas 곱셈 합성 팀 틴트 유니폼<br />- **역할 3**: 5이닝 야구 경기 규칙 엔진 및 플레이어 습관 분석 CPU AI, 타이밍 바 타격·3D 스트라이크존·실시간 3D 전광판, Web Audio API 절차적 관중 함성·폭죽·투구·타격 사운드 합성, 3D 투영 팀 선택 인트로 및 우승 단상·폭죽 세리머니, 외야 펜스 문 연출의 경기 기록(스탯) 화면, 밤에 빛나는 경기장 이름 간판 | 역할 1: `lighting.js`, `city.js`, `crowd.js`, `camera.js`<br />역할 2: `motion.js`, `uniforms.js`, `fielders/*.js`<br />역할 3: `models/game/*.js` |
 
 ---
 
@@ -81,11 +82,18 @@ python -m http.server 8000
 
 ### 4.3 게임 시스템 · Web Audio 사운드 · UI 연출 (`models/game/`)
 - **5이닝 야구 경기 엔진 및 CPU AI (`rules.js`, `game.js`)**: 볼/스트라이크/아웃, 볼넷 밀어내기, 강제 진루, 안타·홈런, 5회말 선공/후공 끝내기 및 `'X'` 처리, 플레이어 투구 습관을 학습하는 CPU 타자 AI(`favoriteZone`)
-- **절차적 Web Audio 사운드 합성 (`effects.js`, `celebration.js`)**: 외부 오디오 파일 없이 노이즈 + 포먼트 대역통과 필터·비브라토·스테레오 패닝·컨볼루션 리버브로 관중 함성을 실시간 합성하고, 폭죽 발사·폭발 효과음을 생성
+- **절차적 Web Audio 사운드 합성 (`effects.js`, `celebration.js`)**: 외부 오디오 파일 없이 노이즈 + 포먼트 대역통과 필터·비브라토·스테레오 패닝·컨볼루션 리버브로 관중 함성을 실시간 합성하고, 폭죽 발사·폭발 효과음을 생성. 투구(바람 가르는 소리)·타격(배트 타격음)·포구(미트 소리)와 스탯 화면 문이 굴러와 닫히는 소리(`gateSlide`, `fence`)도 `sfx()`로 합성
+- **자연스러운 타구 비행 (`effects.js`, `game.js`)**: 배트에 맞은 순간의 공 위치에서 출발해 감속하는 포물선으로 날아가고, 수비에 잡히지 않은 타구는 착지 후 튀며 굴러감
 - **3D 인트로·전광판·세리머니 (`intro.js`, `scoreboard.js`, `celebration.js`, `effects.js`)**:
   - 타이틀 궤도 카메라 투어 및 `perspective × lookAt` 3D→2D 화면 투영을 이용한 전광판 위 팀 로고 클릭 UI
   - 14글자 UV 아틀라스 Canvas 기반 실시간 3D 이닝 전광판, 홈런 전광판 점멸 + 야간 조명 쇼, 3단 시상대 + 320개 가산 블렌딩 폭죽 파티클
-- **디버깅(모션·세리머니 확인) 모드 (`debug.js`, `intro.js`)**: 타이틀 화면의 `디버깅` 버튼으로 진입하면 포수 뒤 시점(`catcher`)으로 자동 전환되며, 경기 진행 없이도 코스별 투구(포수 포구 연동)·스윙·투구+스윙 동시 동작과 양 팀 우승 세리머니를 즉시 재생·시연 가능 (`common/style.css` 스타일 통합)
+  - 무승부로 끝나면 세리머니 없이 선수·심판·덕아웃 인물을 모두 숨겨 빈 필드로 연출 (`emptyField`)
+- **경기 기록(스탯) 화면 (`stats.js`, `game.js`)**:
+  - 팀별 득점·안타·1루타·2루타·홈런·볼넷·삼진·수비 아웃·파울·투구 수를 경기 중 실시간 집계(`state.stats`)
+  - `backdrop-filter` 블러 위로 외야 펜스 문(초록 쿠션 패널 + 노란 띠) 두 짝이 양쪽에서 닫히는 CSS 연출: 왼쪽 문의 튀어나온 야구공이 오른쪽 문의 반원 홈(`mask`)에 맞물리고, 닫히는 순간 흔들림·섬광과 효과음이 문 애니메이션의 실제 시작·종료 시점(`transitionstart`/`transitionend`)과 오디오 출력 지연에 맞춰 재생
+  - 문 위에 팀 엠블럼과 팀별 기록 카드를 표시하고, 항목마다 더 좋은 쪽 수치를 강조
+- **경기장 이름 간판 (`sign.js`)**: 정문 꼭대기 간판에 Canvas 텍스처로 `덕진 중앙처리장`을 표시하고, 밤(`window.isNight`)에는 글자를 `emissive`로 켜고 가산 블렌딩 글로우 한 겹을 더해 빛나게 함 (정문 위치·높이는 `STADIUM_INFO.mainGate`)
+- **디버깅(모션·세리머니 확인) 모드 (`debug.js`, `intro.js`)**: 타이틀 화면의 `디버깅` 버튼으로 진입하면 포수 뒤 시점(`catcher`)으로 자동 전환되며, 경기 진행 없이도 코스별 투구(포수 포구 연동)·스윙·투구+스윙 동시 동작(효과음 포함)과 양 팀 우승 세리머니·무승부 빈 필드·예시 기록 스탯 화면을 즉시 재생·시연 가능 (`common/style.css` 스타일 통합)
 
 ### 4.4 렌더링 성능 최적화 (`common/app.js`, `common/matrix.js`, `common/primitives.js`, `common/texture_utils.js`)
 - **텍스처 캐싱 및 무인코딩 Canvas 업로드**: 이미지 경로(`Map`), 단색 RGB 정수 키(`Map`), Canvas 객체(`WeakMap`), 팀 틴트 결과(`TEXTURE_UTILS`) 캐싱
@@ -152,14 +160,16 @@ CG_Project/
 │   │
 │   └── game/                            # [역할 3: 오승재] 경기 진행·연출·UI
 │       ├── rules.js                     # [자유/확장] 경기 규칙 상수, 스트라이크존 좌표, 팀(덕진/완산) 정의
-│       ├── effects.js                   # [자유/확장] 3D 스트라이크존, 타구 비행, 홈런 쇼, Web Audio 관중 함성 합성
+│       ├── effects.js                   # [자유/확장] 3D 스트라이크존, 타구 비행, 홈런 쇼, Web Audio 관중 함성·효과음 합성
 │       ├── uniforms.js                  # [자유/확장] 덕아웃 지붕 엠블럼, 벤치 선수·감독 배치 및 팀 일괄 적용
 │       ├── scoreboard.js                # [자유/확장] UV 아틀라스 기반 실시간 3D 외야 전광판
-│       ├── ui.js                        # [필수+확장] 점수판 오버레이, 투구 존/타이밍 바 UI, 상단 버튼 3줄 정리
-│       ├── game.js                      # [필수+확장] 5이닝 게임 상태 머신, CPU AI, 키보드(R·T·Y/Enter/F) 입력 처리
+│       ├── sign.js                      # [자유/확장] 정문 경기장 이름 간판(덕진 중앙처리장), 밤에 발광
+│       ├── ui.js                        # [필수+확장] 점수판 오버레이, 투구 존/타이밍 바 UI, 기록 버튼, 상단 버튼 3줄 정리
+│       ├── game.js                      # [필수+확장] 5이닝 게임 상태 머신, CPU AI, 팀별 기록 집계, 키보드(R·T·Y/Enter/F) 입력 처리
 │       ├── intro.js                     # [자유/확장] 타이틀 궤도 투어, 디버깅 모드 진입 및 3D 전광판 팀 선택 화면
-│       ├── debug.js                     # [자유/확장] 경기 없이 코스별 투구·스윙·우승 세리머니를 즉시 확인하는 디버깅 패널
-│       └── celebration.js               # [자유/확장] 우승 3단 시상대, 9인 만세 점프, 320개 폭죽 파티클·사운드
+│       ├── debug.js                     # [자유/확장] 경기 없이 코스별 투구·스윙·우승 세리머니·무승부·스탯 화면을 즉시 확인하는 디버깅 패널
+│       ├── celebration.js               # [자유/확장] 우승 3단 시상대, 9인 만세 점프, 320개 폭죽 파티클·사운드, 무승부 시 빈 필드
+│       └── stats.js                     # [자유/확장] 경기 기록(스탯) 화면: 블러 + 외야 펜스 문 연출, 팀별 기록 카드, Tab 토글
 │
 ├── textures/                            # [필수] 런타임 사용 이미지 텍스처 19종
 │   ├── baseball.png, player_skin.png, batter_bat.png
@@ -179,7 +189,7 @@ CG_Project/
 1. **공통 수학·도형·텍스처 유틸**: `common/matrix.js` → `provided_sphere_data.js` → `primitives.js` → `texture_utils.js`
 2. **역할 1 (경기장·조명·카메라)**: `mesh_builder.js` → `stadium_model.js` → `city.js` → `crowd.js` → `lighting.js` → `camera.js`
 3. **역할 2 (투수·타자 · 수비수·심판·주자)**: `pitcher_batter/{models,uniforms,motion}.js` → `fielders/{parts,catcher,fielders,umpires,runners,index}.js`
-4. **역할 3 (게임·연출·UI)**: `game/{rules,effects,uniforms,scoreboard,ui,game,intro,debug,celebration}.js`
+4. **역할 3 (게임·연출·UI)**: `game/{rules,effects,uniforms,scoreboard,sign,ui,game,intro,debug,celebration,stats}.js`
 5. **메인 WebGL 렌더러**: `common/app.js`
 
 ---
