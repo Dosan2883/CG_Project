@@ -173,7 +173,7 @@
         src.start(now);
         tone(ctx, out, 'sine', 230, 110, 0.35, 0.07, now);
       } else if (name === 'gateSlide') {
-        // 무거운 철문이 레일 위로 밀려오는 소리: 낮게 우르릉 + 쇠 긁히는 소리가 점점 커짐
+        // 무거운 펜스 문이 레일 위로 굴러오는 소리: 낮게 우르릉 + 바퀴 긁히는 소리가 점점 커짐
         const src = ctx.createBufferSource();
         src.buffer = noiseBuffer(ctx, duration + 0.1);
         const lp = ctx.createBiquadFilter();
@@ -182,7 +182,7 @@
         lp.frequency.exponentialRampToValueAtTime(420, now + duration);
         const g = ctx.createGain();
         g.gain.setValueAtTime(0.0001, now);
-        g.gain.exponentialRampToValueAtTime(0.5, now + duration);
+        g.gain.exponentialRampToValueAtTime(0.35, now + duration);
         src.connect(lp).connect(g).connect(out);
         src.start(now);
         src.stop(now + duration + 0.05);
@@ -199,64 +199,58 @@
         scrape.connect(bp).connect(sg).connect(out);
         scrape.start(now);
         scrape.stop(now + duration + 0.05);
-      } else if (name === 'gate') {
-        // 철문이 "쾅" 닫히는 소리: 깊은 쿵 + 쇠가 부딪히는 타격음 + 오래 울리는 쇳소리 + 넓은 공간의 잔향
+      } else if (name === 'fence') {
+        // 외야 펜스 문이 닫히는 소리: 쿠션이 맞닿는 묵직한 "퍽" + 문틀의 낮은 울림 + 철망이 찰랑 + 걸쇠 "철컥"
         const bus = ctx.createDynamicsCompressor(); // 여러 소리가 겹쳐도 찢어지지 않게
         bus.threshold.value = -14;
         bus.ratio.value = 6;
         const vol = ctx.createGain();
         vol.gain.value = 0.9 * power;
         bus.connect(vol).connect(out);
-        // ① 깊은 쿵 (몸으로 느껴지는 저음)
-        tone(ctx, bus, 'sine', 72, 32, 1.0, 1.4, now);
-        tone(ctx, bus, 'sine', 120, 45, 0.6, 0.5, now);
-        // ② 부딪히는 순간의 타격 (짧고 묵직한 잡음)
-        const hit = ctx.createBufferSource();
-        hit.buffer = noiseBuffer(ctx, 0.25);
-        const hitLp = ctx.createBiquadFilter();
-        hitLp.type = 'lowpass';
-        hitLp.frequency.setValueAtTime(3500, now);
-        hitLp.frequency.exponentialRampToValueAtTime(300, now + 0.2);
-        const hitG = ctx.createGain();
-        envelope(ctx, hitG, 0.9, 0.001, 0.22, now);
-        hit.connect(hitLp).connect(hitG).connect(bus);
-        hit.start(now);
-        // ③ 쇳덩이가 울리는 소리 (배음이 정수배가 아닌 금속 특유의 울림), 높은 음일수록 빨리 사라짐
-        for (const [f, peak, len] of [[97, 0.28, 2.2], [163, 0.22, 1.9], [241, 0.16, 1.6], [389, 0.1, 1.2], [587, 0.07, 0.9], [911, 0.04, 0.6], [1427, 0.025, 0.4]]) {
-          const osc = ctx.createOscillator();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(f * 1.01, now);
-          osc.frequency.exponentialRampToValueAtTime(f, now + 0.3);
-          const og = ctx.createGain();
-          envelope(ctx, og, peak, 0.003, len, now);
-          osc.connect(og).connect(bus);
-          osc.start(now);
-          osc.stop(now + len + 0.05);
+        // ① 쿠션이 맞닿는 "퍽" (먹먹한 저음 잡음)
+        const thud = ctx.createBufferSource();
+        thud.buffer = noiseBuffer(ctx, 0.3);
+        const thudLp = ctx.createBiquadFilter();
+        thudLp.type = 'lowpass';
+        thudLp.frequency.setValueAtTime(900, now);
+        thudLp.frequency.exponentialRampToValueAtTime(140, now + 0.22);
+        const thudG = ctx.createGain();
+        envelope(ctx, thudG, 1.0, 0.002, 0.26, now);
+        thud.connect(thudLp).connect(thudG).connect(bus);
+        thud.start(now);
+        // ② 무거운 문의 쿵 (몸으로 느껴지는 저음, 짧게)
+        tone(ctx, bus, 'sine', 95, 42, 0.95, 0.55, now);
+        tone(ctx, bus, 'sine', 150, 70, 0.4, 0.2, now);
+        // ③ 문틀(쇠 파이프)의 낮은 울림: 금방 사라짐
+        for (const [f, peak, len] of [[183, 0.1, 0.7], [297, 0.06, 0.5], [461, 0.035, 0.35]]) {
+          tone(ctx, bus, 'sine', f * 1.01, f, peak, len, now);
         }
-        // ④ 넓은 홀에 퍼지는 우르릉 잔향 (거친 저음 잡음이 천천히 사라짐)
-        const tail = ctx.createBufferSource();
-        tail.buffer = noiseBuffer(ctx, 2.6);
-        const tailLp = ctx.createBiquadFilter();
-        tailLp.type = 'lowpass';
-        tailLp.frequency.setValueAtTime(600, now);
-        tailLp.frequency.exponentialRampToValueAtTime(120, now + 2.4);
-        const tailG = ctx.createGain();
-        envelope(ctx, tailG, 0.35, 0.02, 2.4, now);
-        tail.connect(tailLp).connect(tailG).connect(bus);
-        tail.start(now);
+        // ④ 철망이 찰랑거리는 소리 (높은 잡음이 몇 번 떨림)
+        for (const [delay, peak] of [[0.02, 0.16], [0.09, 0.1], [0.17, 0.06], [0.27, 0.035]]) {
+          const rattle = ctx.createBufferSource();
+          rattle.buffer = noiseBuffer(ctx, 0.07);
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = 3800 + delay * 4000;
+          bp.Q.value = 2.5;
+          const rg = ctx.createGain();
+          envelope(ctx, rg, peak, 0.002, 0.06, now + delay);
+          rattle.connect(bp).connect(rg).connect(bus);
+          rattle.start(now + delay);
+        }
         // ⑤ 걸쇠가 "철컥" 걸리는 소리 (조금 뒤에)
-        const latch = now + 0.16;
+        const latch = now + 0.2;
         const click = ctx.createBufferSource();
         click.buffer = noiseBuffer(ctx, 0.05);
-        const clickHp = ctx.createBiquadFilter();
-        clickHp.type = 'bandpass';
-        clickHp.frequency.value = 2600;
-        clickHp.Q.value = 3;
+        const clickBp = ctx.createBiquadFilter();
+        clickBp.type = 'bandpass';
+        clickBp.frequency.value = 2400;
+        clickBp.Q.value = 3;
         const clickG = ctx.createGain();
-        envelope(ctx, clickG, 0.35, 0.001, 0.05, latch);
-        click.connect(clickHp).connect(clickG).connect(bus);
+        envelope(ctx, clickG, 0.3, 0.001, 0.05, latch);
+        click.connect(clickBp).connect(clickG).connect(bus);
         click.start(latch);
-        tone(ctx, bus, 'triangle', 1750, 1500, 0.08, 0.15, latch);
+        tone(ctx, bus, 'triangle', 1500, 1250, 0.06, 0.1, latch);
       }
     } catch (error) {
       /* 소리는 없어도 게임은 진행 */

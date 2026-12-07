@@ -32,7 +32,7 @@ python -m http.server 8000
 
 | 영역 | 입력 | 동작 | 구현 위치 |
 | --- | --- | --- | --- |
-| **경기 (수비)** | 화면 존 버튼 클릭 / `Q` | 선택한 스트라이크존(높게·가운데·낮게) 투구 / `Q`: 직전 칸 재투구 | `models/game/ui.js`, `models/game/game.js` |
+| **경기 (수비)** | 화면 존 버튼 클릭 / `R` `T` `Y` | 선택한 스트라이크존에 투구 (`R` 높게 · `T` 가운데 · `Y` 낮게) | `models/game/ui.js`, `models/game/game.js` |
 | **경기 (공격)** | `Enter` / `F` | `Enter`: 투구 요청 / `F`: 타이밍 바에 맞춰 스윙 | `models/game/game.js` |
 | **카메라 시점** | 숫자 키 `1`~`6` 또는 상단 버튼 | `1` 투수 뒤 · `2` 포수 뒤 · `3` 네트 위 · `4` 오른쪽 폴대 · `5` 왼쪽 폴대 · `6` 3루 관중석 | `models/stadium_camera/camera.js` |
 | **카메라 모드** | 숫자 키 `7`, `8`, `9`, `0` | `7` 자동(게임 시점) · `8` 공 따라가기 · `9` 자유 카메라 · `0` 카메라 멈춤 | `models/stadium_camera/camera.js` |
@@ -51,7 +51,7 @@ python -m http.server 8000
 | --- | --- | --- |
 | **1. N개(3개) 이상 객체 구성**<br />(Ch.03 모델링) | 기본 도형(`box`, `plane`, `quad`, `cylinder`, `sphere`, `sphereMedium`, `sphereLow`)과 정점·법선·UV·인덱스 기반 커스텀 메쉬로 경기장, 주변 도시·산, 관중, 투수·타자·야구공, 포수·야수 7명·심판 4명·주자 3명, 덕아웃 인물, 전광판, 우승 단상·폭죽 구성 | `common/primitives.js`<br />`common/provided_sphere_data.js`<br />`models/stadium_camera/stadium_model.js`<br />`models/pitcher_batter/models.js`<br />`models/fielders/*.js` |
 | **2. 계층적 변환 활용**<br />(Ch.04 좌표계와 변환) | `SCENE_MODELS` 트리 순회 시 부모의 `position`·`rotation(Y→X→Z)`·`scale`을 자식에 누적 곱셈하고, 로컬 도형 크기·중심 이동은 `meshOffset`·`meshScale`로 분리해 비균등 스케일 왜곡 방지.<br />- 인체 계층: `root` → `pelvis` → `torso` → `neck` → `head` → 모자/헬멧, `torso` → `shoulder` → `elbow` → `hand` → 글러브/배트/미트, `pelvis` → `hip` → `knee` → `shoe`<br />- 구장 계층: `stadium_root` → 조명탑·`stadium_crowd` → `stadium_crowd_0..7` | `common/matrix.js`<br />`common/app.js` (`computeJointWorldMatrix`, `computeMeshMatrix`, `collectMeshes`)<br />`models/pitcher_batter/models.js`<br />`models/fielders/parts.js` |
-| **3. 키보드 입력 반응 동작** | - 경기 조작: `Q`(투구), `Enter`(투구 요청), `F`(스윙) 입력으로 투구·타격 애니메이션 및 경기 진행 제어<br />- 카메라 조작: `1`~`0` 시점/모드 전환, `WASD`/`E`/`C`/`Shift`/방향키로 자유 이동 및 회전<br />- 한글 IME 대응(`e.code`), 입력 요소 포커스 시 무시, 두 리스너 간 키 충돌 없음 | `models/game/game.js`<br />`models/stadium_camera/camera.js` |
+| **3. 키보드 입력 반응 동작** | - 경기 조작: `R`/`T`/`Y`(투구), `Enter`(투구 요청), `F`(스윙) 입력으로 투구·타격 애니메이션 및 경기 진행 제어<br />- 카메라 조작: `1`~`0` 시점/모드 전환, `WASD`/`E`/`C`/`Shift`/방향키로 자유 이동 및 회전<br />- 한글 IME 대응(`e.code`), 입력 요소 포커스 시 무시, 두 리스너 간 키 충돌 없음 | `models/game/game.js`<br />`models/stadium_camera/camera.js` |
 | **4. 이미지 텍스처링**<br />(Ch.08 UV · Filtering) | - `textures/`의 **이미지 19종 전원 실사용**: 유니폼·바지·모자·헬멧·장갑·배트·피부·야구공·포수 장비 3종·팀 로고/엠블럼 4종·아파트·산<br />- 기본 도형 UV, 2×2 유니폼 아틀라스 UV(`atlasUV`), 포수 레그가드 크롭 UV(`cropUV`), 산 능선/아파트 층수 매핑 UV, 전광판 글자 아틀라스 UV 적용<br />- WebGL 텍스처 설정: `UNPACK_FLIP_Y_WEBGL = true`, `TEXTURE_MIN/MAG_FILTER = gl.LINEAR`, `TEXTURE_WRAP_S/T = gl.CLAMP_TO_EDGE` (NPOT 이미지·Canvas 아틀라스 경계 번짐 방지) | `common/app.js` (`createTexture`, `uploadTexture`, `getOrCreateTexture`)<br />`common/texture_utils.js`<br />`models/pitcher_batter/uniforms.js`<br />`models/stadium_camera/city.js`<br />`models/game/scoreboard.js` |
 | **5. 라이팅 — Phong 모델**<br />(Ch.09 라이팅 · Ch.06 셰이더) | - 프래그먼트 셰이더에서 **Blinn-Phong**(`ambient + diffuse + specular`) 계산 수행 (`normal`, `lightDir`, `viewDir`, `halfDir`)<br />- 객체 재질별 `specular`/`shininess` 차등 적용: 헬멧(`0.9/64`, `0.85/56`), 포수·심판 철망 마스크(`0.70/48`), 외야 지붕·유리·조명탑 기둥(`1.2~1.5/28~48`), 포수 레그가드(`0.55/38`), 야구공(`0.25/24`), 가죽 글러브·미트(`0.18~0.20/14~16`), 잔디·흙·유니폼 천(`0`) | `common/app.js` (`vertexShaderSource`, `fragmentShaderSource`, `blinnPhong`)<br />`models/stadium_camera/mesh_builder.js` (`MATERIALS`)<br />`models/stadium_camera/lighting.js`<br />`models/pitcher_batter/models.js`<br />`models/fielders/parts.js` |
 | **6. 시점 전환 / 카메라 이동**<br />(Ch.05 MVP 변환) | `perspective()`·`lookAt()`으로 View·Projection 행렬 계산. 8개 시점 프리셋(버튼 6종 + `batter`·`overview`), 마우스 오빗/줌, 자유 비행 카메라(`WASD`/`E`/`C`/방향키), 공 자동 추적 및 폴대 카메라 자동 망원 FOV 줌 제공 | `common/matrix.js` (`perspective`, `lookAt`)<br />`common/app.js` (`drawScene`)<br />`models/stadium_camera/camera.js` |
@@ -156,7 +156,7 @@ CG_Project/
 │       ├── uniforms.js                  # [자유/확장] 덕아웃 지붕 엠블럼, 벤치 선수·감독 배치 및 팀 일괄 적용
 │       ├── scoreboard.js                # [자유/확장] UV 아틀라스 기반 실시간 3D 외야 전광판
 │       ├── ui.js                        # [필수+확장] 점수판 오버레이, 투구 존/타이밍 바 UI, 상단 버튼 3줄 정리
-│       ├── game.js                      # [필수+확장] 5이닝 게임 상태 머신, CPU AI, 키보드(Q/Enter/F) 입력 처리
+│       ├── game.js                      # [필수+확장] 5이닝 게임 상태 머신, CPU AI, 키보드(R·T·Y/Enter/F) 입력 처리
 │       ├── intro.js                     # [자유/확장] 타이틀 궤도 투어, 디버깅 모드 진입 및 3D 전광판 팀 선택 화면
 │       ├── debug.js                     # [자유/확장] 경기 없이 코스별 투구·스윙·우승 세리머니를 즉시 확인하는 디버깅 패널
 │       └── celebration.js               # [자유/확장] 우승 3단 시상대, 9인 만세 점프, 320개 폭죽 파티클·사운드

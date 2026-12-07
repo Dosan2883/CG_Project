@@ -69,7 +69,9 @@ canvas {
 #gameOverlay { position: absolute; pointer-events: none; z-index: 5; font-family: Arial, "Noto Sans KR", sans-serif; }
 #gameOverlay > :not(.i-layer):not(.g-timing):not(.g-toast) { pointer-events: auto; }
 #gameOverlay button { margin: 0; }
-.g-board { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.65); border-radius: 6px; padding: 8px 10px; text-align: left; }
+/* 점수판·입력 패널은 경기 화면을 덜 가리도록 88% 크기로 (각자 붙어 있는 모서리 기준으로 축소) */
+.g-board { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.65); border-radius: 6px; padding: 8px 10px; text-align: left;
+  transform: scale(.88); transform-origin: left top; }
 .g-board table { border-collapse: collapse; font-size: 13px; }
 .g-board th, .g-board td { padding: 2px 7px; text-align: center; font-variant-numeric: tabular-nums; }
 .g-board th { color: #aaa; font-weight: normal; }
@@ -85,7 +87,7 @@ canvas {
 .g-base { position: absolute; width: 13px; height: 13px; transform: rotate(45deg); border: 1px solid #aaa; background: #222; }
 .g-base.on { background: #ffd84a; border-color: #ffd84a; }
 .g-half { font-size: 13px; color: #9ecbff; font-weight: bold; }
-.g-panel { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,.65);
+.g-panel { position: absolute; right: 8px; top: 50%; transform: translateY(-50%) scale(.88); transform-origin: right center; background: rgba(0,0,0,.65);
   border-radius: 6px; padding: 10px; width: 176px; }
 .g-title { font-size: 13px; color: #ddd; margin-bottom: 8px; }
 .g-grid { display: grid; grid-template-columns: 1fr; border: 2px solid #fff; margin: 0 auto; width: 130px; }
@@ -97,7 +99,10 @@ canvas {
   border: 0; border-radius: 4px; }
 .g-swing { background: #ffd84a; color: #111; } .g-take { background: #3a7bd5; color: #fff; }
 .g-panel button:disabled { opacity: .4; cursor: default; }
-.g-hint { font-size: 11px; color: #aaa; margin-top: 8px; }
+.g-hint { font-size: 10px; color: #aaa; margin-top: 8px; white-space: nowrap; letter-spacing: -0.3px; }
+#gameOverlay .g-stats-btn { position: absolute; right: 8px; top: 8px; padding: 4px 10px; font-size: 11px; font-weight: bold;
+  border: 1px solid rgba(255,255,255,.35); border-radius: 4px; background: rgba(0,0,0,.65); color: #fff; cursor: pointer; }
+#gameOverlay .g-stats-btn:hover { background: rgba(58,123,213,.85); }
 #gameOverlay .g-swing-now { font-size: 18px; padding: 16px 6px; }
 .g-timing { position: absolute; left: 50%; bottom: 18px; width: 360px; height: 18px; transform: translateX(-50%);
   background: rgba(0,0,0,.6); border: 1px solid rgba(255,255,255,.5); border-radius: 9px; display: none; pointer-events: none; }
@@ -123,7 +128,7 @@ canvas {
 .i-layer { position: absolute; inset: 0; pointer-events: none; }
 .i-title { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; white-space: nowrap;
   background: rgba(0,0,0,.6); border-radius: 10px; padding: 26px 40px; pointer-events: auto; }
-.i-title h2 { margin: 0 0 6px; font-size: 32px; letter-spacing: 1px; }
+.i-title h2 { margin: 0 0 18px; font-size: 36px; letter-spacing: 3px; }
 .i-title p { margin: 0 0 18px; color: #ccd; font-size: 14px; }
 .i-start { font-size: 22px; font-weight: bold; padding: 14px 44px; border: 0; border-radius: 8px;
   background: #ffd84a; color: #111; cursor: pointer; }

@@ -69,8 +69,7 @@
   layer.className = 'i-layer';
   layer.innerHTML = `
     <div class="i-title">
-      <h2>⚾ 5이닝 야구</h2>
-      <p>투구는 칸을 골라서, 타격은 타이밍에 맞춰서!</p>
+      <h2>HIT AND RUN</h2>
       <div class="i-buttons">
         <button type="button" class="i-start">게임 시작</button>
         <button type="button" class="i-debug">디버깅</button>

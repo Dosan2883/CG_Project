@@ -1,14 +1,15 @@
 'use strict';
 
-// [역할 3: 게임] 경기 기록(스탯) 화면 — 경기가 끝나고 "스탯 보기"를 누르면
+// [역할 3: 게임] 경기 기록(스탯) 화면 — 오른쪽 위 "기록" 버튼이나 Tab을 누르면 (경기 중·경기 끝난 뒤 모두)
 //   ① 경기 화면이 뿌옇게 흐려짐 (backdrop-filter blur)
-//   ② 화면 양쪽에서 철문 두 짝이 밀려와 가운데서 "쾅" 부딪힘
+//   ② 화면 양쪽에서 외야 펜스 문(초록 쿠션 펜스 + 노란 띠) 두 짝이 밀려와 가운데서 "퍽" 닫힘
 //      - 왼쪽 문 안쪽 가장자리 가운데: 야구공 문양이 튀어나와 있음
 //      - 오른쪽 문 안쪽 가장자리 가운데: 같은 크기로 파인 홈 (반원 모양으로 잘라 냄)
 //      - 부딪히는 순간 공이 홈에 딱 맞물리고, 문이 흔들리며 가운데서 빛이 번짐
 //   ③ 맞물린 문 위에 팀별 기록 카드가 하나씩 나타남 (왼쪽 문 = 선공 팀, 오른쪽 문 = 후공 팀, 가운데 공은 그대로 보임)
 //      득점·안타·1루타·2루타·홈런·볼넷·삼진·수비 아웃·파울·투구 수
-//   "닫기"(또는 Esc)를 누르면 문이 다시 열리고 경기 화면으로
+//   "닫기"(또는 Esc·Tab)를 누르면 문이 다시 열리고 경기 화면으로
+//   경기 중에도 오른쪽 위 "기록" 버튼이나 Tab으로 열 수 있음 (공이 움직이는 중에는 안 열림)
 //   기록은 game.js가 state.stats에 모음
 (function () {
   const G = window.GAME_CONTROLLER;
@@ -52,27 +53,21 @@
     .s-door.right { right: 0; transform: translateX(calc(100% + 8px)); }
     .s-root.closed .s-door { transform: translateX(0); }
     .s-root.opening .s-door { transition-timing-function: cubic-bezier(.3, .6, .4, 1); }
+    /* 외야 펜스 문: 짙은 초록 쿠션 패널(세로 이음매) + 위쪽 노란 띠 + 아래쪽 흙 받침.
+       패널 무늬는 가운데(맞닿는 쪽)에서 바깥으로 그려서 두 문이 거울상 → 맞닿는 곳 색이 같음 */
     .s-face { position: absolute; inset: 0;
       background:
-        radial-gradient(circle at 50% 50%, rgba(255,255,255,.07), transparent 60%),
-        repeating-linear-gradient(0deg, transparent 0 58px, rgba(0,0,0,.35) 58px 60px, rgba(255,255,255,.06) 60px 61px),
-        linear-gradient(90deg, #232b3a, #3a475e 45%, #2a3344);
-      box-shadow: inset 0 0 40px rgba(0,0,0,.55); }
-    /* 오른쪽 문은 왼쪽 문의 거울상 → 가운데 맞닿는 곳 색이 같음 */
-    .s-door.left .s-face { border-right: 4px solid #7d89a3; }
-    .s-door.right .s-face { border-left: 4px solid #7d89a3;
-      background:
-        radial-gradient(circle at 50% 50%, rgba(255,255,255,.07), transparent 60%),
-        repeating-linear-gradient(0deg, transparent 0 58px, rgba(0,0,0,.35) 58px 60px, rgba(255,255,255,.06) 60px 61px),
-        linear-gradient(270deg, #232b3a, #3a475e 45%, #2a3344);
+        linear-gradient(180deg, #f4cf2a 0 12px, #b8950f 12px 15px, transparent 15px),
+        linear-gradient(0deg, #3a2a1c 0 10px, rgba(0,0,0,.45) 10px 13px, transparent 13px),
+        repeating-linear-gradient(var(--out), rgba(0,0,0,.45) 0 2px, rgba(255,255,255,.09) 2px 5px, transparent 5px 60px, rgba(0,0,0,.14) 112px 118px),
+        radial-gradient(ellipse at 50% 45%, rgba(255,255,255,.1), transparent 65%),
+        linear-gradient(180deg, #2f8552, #1f6a40 45%, #17512f);
+      box-shadow: inset 0 0 50px rgba(0,0,0,.45); }
+    .s-door.left .s-face { --out: to left; border-right: 4px solid #0f3a22; }
+    .s-door.right .s-face { --out: to right; border-left: 4px solid #0f3a22;
       /* 왼쪽 가장자리 가운데를 공 크기의 반원으로 파냄 */
       -webkit-mask: radial-gradient(circle at 0 50%, transparent var(--R), #000 calc(var(--R) + 1px));
       mask: radial-gradient(circle at 0 50%, transparent var(--R), #000 calc(var(--R) + 1px)); }
-    /* 리벳(못) 줄 */
-    .s-face::before { content: ''; position: absolute; top: 14px; bottom: 14px; width: 10px;
-      background: radial-gradient(circle, #8f9bb3 2.5px, transparent 3.5px) 0 0 / 10px 40px repeat-y; }
-    .s-door.left .s-face::before { right: 16px; }
-    .s-door.right .s-face::before { left: 16px; }
     .s-emblem { position: absolute; top: 50%; height: 40%; max-height: 200px; width: auto; left: 50%; transform: translate(-50%, -50%); opacity: .55;
       filter: drop-shadow(0 0 1.5px rgba(255,255,255,.7)) drop-shadow(0 0 10px rgba(255,255,255,.3)); pointer-events: none; }
 
@@ -83,7 +78,7 @@
     /* 파인 홈의 테두리: 공과 같은 크기, 문이 맞물리면(공이 홈에 들어가면) 사라짐 → 공 옆에 그림자(잔상)가 남지 않음 */
     .s-socket { position: absolute; top: 50%; left: calc(var(--R) * -1); width: calc(var(--R) * 2); height: calc(var(--R) * 2);
       transform: translateY(-50%); border-radius: 50%; box-sizing: border-box;
-      box-shadow: inset 8px 0 12px rgba(0,0,0,.75), 0 0 0 2px rgba(154,166,191,.55);
+      box-shadow: inset 8px 0 12px rgba(0,0,0,.75), 0 0 0 2px rgba(15,58,34,.8);
       clip-path: inset(-4px -4px -4px 50%); pointer-events: none; transition: opacity .15s ease; }
     .s-root.slam .s-socket, .s-root.show .s-socket { opacity: 0; }
 
@@ -167,7 +162,7 @@
       ${cardHtml(away, 'a', 'left')}
       <div></div>
       ${cardHtml(home, 'h', 'right')}
-      <div class="s-foot"><button type="button" class="s-close">닫기 (Esc)</button></div>`;
+      <div class="s-foot"><button type="button" class="s-close">닫기 (Tab / Esc)</button></div>`;
     board.querySelector('.s-close').addEventListener('click', hideStats);
     leftEmblem.src = team(away).mark;
     rightEmblem.src = team(home).mark;
@@ -191,11 +186,11 @@
     const playSlam = () => {
       if (sounded || !root.classList.contains('closed')) return; // 이미 닫기를 눌렀으면 소리 안 냄
       sounded = true;
-      G.sfx?.('gate'); // 철문이 쾅 닫히는 묵직한 소리
+      G.sfx?.('fence'); // 쿠션 펜스 문이 묵직하게 닫히는 소리
     };
     door.addEventListener('transitionstart', (e) => {
       if (e.target !== door || e.propertyName !== 'transform') return;
-      G.sfx?.('gateSlide', { duration: CLOSE_MS / 1000 }); // 문이 밀려오는 우르릉
+      G.sfx?.('gateSlide', { duration: CLOSE_MS / 1000 }); // 문이 레일 위로 굴러오는 소리
       later(Math.max(0, CLOSE_MS - lagMs), playSlam);
     }, { once: true });
     // 흔들림·빛은 문 애니메이션이 실제로 끝나는 순간에 (타이머 오차 없이). 소리가 아직이면 같이
@@ -214,14 +209,42 @@
   }
 
   function hideStats() {
-    if (!root.classList.contains('open')) return;
+    // 문이 닫히는 중(기록이 다 나오기 전)이나 다시 열리는 중에는 무시 → Tab을 연달아 눌러도 모션이 끊기지 않음
+    if (!root.classList.contains('show')) return;
     clearTimers();
     root.classList.remove('show', 'slam');
     later(220, () => { root.classList.add('opening'); root.classList.remove('closed'); });
     later(220 + CLOSE_MS, () => { root.className = 's-root'; });
   }
 
-  window.addEventListener('keydown', (e) => { if (e.code === 'Escape') hideStats(); });
+  const statsOpen = () => root.classList.contains('open');
+  // 경기 중간에도 볼 수 있음 (오른쪽 위 "기록" 버튼 / Tab). 단, 공이 움직이는 중에는 열지 않음
+  //   → 타격 타이밍 도중에 화면이 가려지지 않게. 열려 있는 동안 투구·스윙 입력은 game.js가 막음
+  function canOpenStats() {
+    const s = G.state;
+    if (!s || s.choosing || s.busy) return false;
+    return s.over || !G.playerBatting() || s.batPhase === 'ready';
+  }
+  function toggleStats() {
+    if (statsOpen()) hideStats();
+    else if (canOpenStats()) showStats();
+  }
+
+  // 기록 화면이 열려 있는 동안에는 Tab·Esc 말고 어떤 키도 게임·카메라에 전달하지 않음
+  //   (투구 R·T·Y, Enter, 스윙 F, 카메라 숫자 키·키패드, 자유 카메라 WASD 등)
+  //   캡처 단계에서 먼저 받아 다른 스크립트의 키 처리보다 앞서 막음. F5 같은 브라우저 기능은 그대로
+  window.addEventListener('keydown', (e) => {
+    if (statsOpen() && e.code !== 'Tab' && e.code !== 'Escape') e.stopImmediatePropagation();
+  }, true);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape') hideStats();
+    else if (e.code === 'Tab' && !e.repeat && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')) {
+      if (!statsOpen() && !canOpenStats()) return; // 타이틀·디버깅·투구 중에는 Tab이 평소대로
+      e.preventDefault(); // 브라우저가 포커스를 옮기지 않게
+      toggleStats();
+    }
+  });
 
   // 새 경기를 시작하면 닫아 둠
   const prevNewGame = G.onNewGame;
@@ -231,5 +254,5 @@
     return prevNewGame?.apply(this, arguments);
   };
 
-  Object.assign(G, { showStats, hideStats });
+  Object.assign(G, { showStats, hideStats, toggleStats, statsOpen });
 })();

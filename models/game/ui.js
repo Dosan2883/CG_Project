@@ -11,11 +11,15 @@
   const overlay = document.createElement('div');
   overlay.id = 'gameOverlay';
   overlay.innerHTML = '<div class="g-board"></div><div class="g-panel"></div><div class="g-toast"></div>' +
+    '<button type="button" class="g-stats-btn">기록 (Tab)</button>' +
     '<div class="g-timing"><div class="g-tbar"></div><div class="g-tpress"></div><div class="g-tnow"></div><div class="g-tlabel"></div></div>';
   document.body.append(overlay);
   const boardEl = overlay.querySelector('.g-board');
   const panelEl = overlay.querySelector('.g-panel');
   const toastEl = overlay.querySelector('.g-toast');
+  // 오른쪽 위 "기록" 버튼: 경기 중간에도 기록 화면(stats.js)을 열고 닫음 (Tab과 같음)
+  const statsBtn = overlay.querySelector('.g-stats-btn');
+  statsBtn.addEventListener('click', () => { statsBtn.blur(); G.toggleStats?.(); });
   const timingEl = overlay.querySelector('.g-timing');
   const tBar = timingEl.querySelector('.g-tbar');
   const tNow = timingEl.querySelector('.g-tnow');
@@ -41,6 +45,7 @@
   function renderBoard(state) {
     // 왼쪽 위 점수판은 게임을 시작하고 팀까지 고른 뒤에만 보임
     boardEl.style.display = state.choosing ? 'none' : '';
+    statsBtn.style.display = state.choosing ? 'none' : '';
     if (state.choosing) return;
     const head = Array.from({ length: RULES.innings }, (_, i) => `<th>${i + 1}</th>`).join('');
     const row = (team, name, half) => {
@@ -69,8 +74,8 @@
       </div>`;
   }
 
-  // 수비 칸 버튼: Q 높게 / W 가운데 / E 낮게 (키보드로도 던짐)
-  const PITCH_KEY_LABELS = ['Q', 'W', 'E'];
+  // 수비 칸 버튼: R 높게 / T 가운데 / Y 낮게 (키보드로도 던짐)
+  const PITCH_KEY_LABELS = ['R', 'T', 'Y'];
   function gridHtml(state) {
     return `<div class="g-grid">${ZONES.map((zone, b) =>
       `<button type="button" data-b="${b}" class="${b === state.lastPitchButton ? 'last' : ''}"><b>${PITCH_KEY_LABELS[b]}</b> · ${zone.label}</button>`).join('')}</div>`;
@@ -83,14 +88,13 @@
     if (state.over) {
       const { me, cpu } = state.score;
       panelEl.innerHTML = `<div class="g-title">경기 종료<br><b class="g-final-score">나 ${me} : ${cpu} CPU</b></div>
-        <button type="button" class="g-big g-take" data-act="stats">스탯 보기</button>
         <button type="button" class="g-big g-swing" data-act="restart">다시 시작</button>`;
     } else if (state.choosing) {
       panelEl.innerHTML = ''; // 타이틀·팀 고르기 화면(intro.js)이 대신 보임
     } else if (!G.playerBatting()) {
       // 수비: 3칸 중 던질 칸 (확률은 일부러 보여 주지 않음)
       panelEl.innerHTML = `<div class="g-title">수비 · 던질 칸을 고르세요</div>${gridHtml(state)}
-        <div class="g-hint">키보드: Q 높게 · W 가운데 · E 낮게</div>`;
+        <div class="g-hint">키보드: R 높게 · T 가운데 · Y 낮게</div>`;
     } else {
       // 공격(타이밍): 투구 받기 → 공이 오면 스윙
       const phase = state.batPhase;
@@ -117,7 +121,6 @@
     }
     const act = button.dataset.act;
     if (act === 'restart') G.newGame();
-    else if (act === 'stats') G.showStats?.(); // 경기 기록 화면 (stats.js)
     else if (act === 'request') G.requestPitch();
     else if (act === 'swing') G.pressSwing();
   });
@@ -191,7 +194,7 @@
     if (w.press != null) tPress.style.left = x(w.press);
     if (state.swingWindow) tLabel.textContent = '';
     else if (w.press == null) tLabel.textContent = '스윙 안 함';
-    else if (w.window) tLabel.textContent = `${w.window.label} (${w.error < 0 ? '-' : '+'}${Math.round(Math.abs(w.error) * 1000)}ms)`;
+    else if (w.window) tLabel.textContent = `${w.error < 0 ? '-' : '+'}${Math.round(Math.abs(w.error) * 1000)}ms`;
     else tLabel.textContent = `${w.error < 0 ? '너무 빨라요' : '너무 늦어요'} (${Math.round(Math.abs(w.error) * 1000)}ms)`;
   }
 

@@ -291,8 +291,8 @@
 
     // 4) 정문: 홈 바로 뒤(경로 가운데 점) 외벽 앞에 튀어나온 회색 건물
     //   정문 로컬 좌표: x = 외벽 방향(가로), y = 위, z = 바깥쪽(앞면 z = 3). 아래부터
-    //   계단 3단 → 유리 출입문(흰 문틀) → 출입문 위 차양(아래에 조명) → 세로 금속 줄무늬 벽 + 빨간 현수막
-    //   → 꼭대기 간판(어두운 판 + 빨간 로고 자리) → 흰 테두리(양쪽 기둥 + 맨 위 처마)
+    //   계단 3단 → 유리 출입문(흰 문틀) → 출입문 위 차양(아래에 조명) → 세로 금속 줄무늬 벽
+    //   → 꼭대기 간판(어두운 판 + 빨간 판 + 경기장 이름) → 흰 테두리(양쪽 기둥 + 맨 위 처마)
     const mid = Math.floor(path.length / 2);
     const gate = boxTransform(standPoint(mid, FACADE_DIST[mid] + 3), yawOut(mid));
     const GATE_W = 26, GATE_H = FACADE_HEIGHT + 3, FRONT = 3;
@@ -321,10 +321,9 @@
     for (let k = 0; k < 11; k++) {
       gbox([(k - 5) * 2.2, STRIPE_Y, FRONT + 0.05], [0.4, GATE_H - 1.2 - STRIPE_Y, 0.2], COLORS.roofEdge, false);
     }
-    // 빨간 현수막 + 꼭대기 간판(어두운 판 위 빨간 로고 자리)
-    gbox([0, 8.5, FRONT + 0.3], [16, 4.5, 0.3], COLORS.facadeBanner);
-    gbox([0, GATE_H - 5, FRONT + 0.3], [8, 2.8, 0.3], COLORS.board);
-    gbox([0, GATE_H - 4.4, FRONT + 0.5], [5, 1.4, 0.1], COLORS.facadeBanner);
+    // 꼭대기 간판: 어두운 판 위 빨간 판 (가운데 높이 GATE_H - 3.6). 경기장 이름 글자는 game/sign.js가 이 위에 붙임
+    gbox([0, GATE_H - 5.5, FRONT + 0.3], [15, 3.8, 0.3], COLORS.board);
+    gbox([0, GATE_H - 5.05, FRONT + 0.5], [13.8, 2.9, 0.1], COLORS.facadeBanner);
 
     // 5) 외벽 계단 2개 (1루·3루 쪽 대칭)
     for (const [i, s] of STAIR_SPOTS) buildFacadeStair(m, i, s);
@@ -622,6 +621,11 @@
     fenceRadius,
     dugoutOffset: DUGOUT_OFFSET, // 덕아웃 중심 = dir(s·FOUL) × 24 + dir(s·135°) × dugoutOffset
     board: BOARD,              // 전광판 화면 앞면 중심·크기 (홈플레이트 쪽 = +z)
+    // 정문(홈 뒤 외벽 앞 건물): 바닥 중심·바깥을 보는 방향(yaw)·앞면까지 거리·높이 — game/sign.js가 경기장 이름 간판을 붙임
+    mainGate: (() => {
+      const i = Math.floor(MAIN_PATH.length / 2);
+      return { position: standPoint(i, FACADE_DIST[i] + 3), yaw: yawOut(i), front: 3, height: FACADE_HEIGHT + 3 };
+    })(),
   };
 
   // 관중 배치용: 관중석 층마다 { 경로, 계단 치수 } (crowd.js에서 사용)

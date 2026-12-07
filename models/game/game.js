@@ -291,19 +291,19 @@
     state.lastSwing = { ...w, error, window: hit };
     render();
     const ms = Math.round(Math.abs(error) * 1000);
-    const timingText = hit?.key === 'perfect' ? `${hit.label}` : `${error < 0 ? '빨랐어요' : '늦었어요'} ${ms}ms`;
+    const timingText = `${error < 0 ? '빨랐어요' : '늦었어요'} ${ms}ms`;
     paintZones({ [pitchZone]: hit ? 'hit' : 'cpu' });
     if (!hit) {
       await addStrike(`${who} · 스윙 (${timingText}) → 헛스윙 스트라이크`);
       return;
     }
-    const swingText = `${who} · 스윙 (${hit.label}, ${error < 0 ? '-' : '+'}${ms}ms)`;
+    // "완벽한 타이밍 / 좋은 타이밍 / 아슬아슬" 같은 구간 이름은 화면에 보여 주지 않음 (오차 ms만)
+    const swingText = `${who} · 스윙 (${error < 0 ? '-' : '+'}${ms}ms)`;
     if (kind === 'strike') { // 타이밍은 근처였지만 배트에 안 맞음
       paintZones({ [pitchZone]: 'cpu' });
       await addStrike(`${swingText} → 헛스윙 스트라이크`);
       return;
     }
-    toast(hit.label, '#ffe27a', 900);
     await ballInPlay(`${swingText} → 맞혔다!`, kind, w.launched);
   }
 
@@ -496,7 +496,7 @@
   }
 
   // ------------------------------------------------------------------
-  // 6) 플레이어 입력 (ui.js 버튼과 Q 키가 부름)
+  // 6) 플레이어 입력 (ui.js 버튼과 R·T·Y 키가 부름)
   // ------------------------------------------------------------------
   function onPitchButton(button) {
     if (state.busy || state.over || state.choosing || playerBatting()) return;
@@ -509,12 +509,13 @@
   }
 
   // 키보드 (한글 입력 상태에서도 동작하도록 e.code 사용)
-  //   수비: Q 높게 / W 가운데 / E 낮게 칸으로 던지기
+  //   수비: R 높게 / T 가운데 / Y 낮게 칸으로 던지기 (자유 카메라의 WASD·E와 겹치지 않는 키)
   //   공격: Enter 투구 받기 / F 스윙
-  const PITCH_KEYS = { KeyQ: 0, KeyW: 1, KeyE: 2 };
+  const PITCH_KEYS = { KeyR: 0, KeyT: 1, KeyY: 2 };
   window.addEventListener('keydown', (e) => {
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     if (e.repeat) return;
+    if (G.statsOpen?.()) return; // 기록 화면이 열려 있는 동안에는 투구·스윙을 막음
     if (e.code in PITCH_KEYS) onPitchButton(PITCH_KEYS[e.code]);
     else if ((e.code === 'Enter' || e.code === 'NumpadEnter') &&
       !state.busy && !state.over && playerBatting()) {
