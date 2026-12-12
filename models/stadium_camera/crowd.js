@@ -15,6 +15,7 @@
   const CROWD_GROUPS = 8;
   const SEAT_SPACING = 1.0;   // 한 줄 안에서 사람 간격 (m)
   const EMPTY_SEAT_RATE = 0.18;
+  const END_CLEAR = 0.4;      // 줄 양 끝에서 이 거리(m) 안은 비움 (stadium_model.js의 손잡이와 겹치지 않게)
   const FAN_SEAT_CLEAR = 1.3; // 관중 시점(카메라 6번) 자리에서 이 거리(m) 안은 비움 (카메라 앞을 가리지 않게)
   const SHIRT_COLORS = [       // 빨강, 파랑, 흰색, 검정
     [0.85, 0.15, 0.15], [0.15, 0.30, 0.75], [0.95, 0.95, 0.95], [0.12, 0.12, 0.14],
@@ -73,6 +74,7 @@
       const offset = stand.start + (row + 0.5) * stand.depth; // 좌석 단 가운데
       const seatY = stand.firstY + row * stand.rise;           // 좌석 단 높이
       const rowPath = stand.path.map((p, i) => [p[0] + outward[i][0] * offset, 0, p[2] + outward[i][2] * offset]);
+      const ends = [rowPath[0], rowPath[rowPath.length - 1]];
       for (const { p, n } of samplePath(rowPath, SEAT_SPACING)) {
         if (random() < (stand.emptyRate ?? EMPTY_SEAT_RATE)) continue;
         const jitter = (random() - 0.5) * 0.25;            // 줄 안에서 살짝 들쭉날쭉
@@ -80,6 +82,7 @@
         const base = [p[0] + t[0] * jitter, seatY, p[2] + t[2] * jitter];
         const group = Math.floor(random() * CROWD_GROUPS);
         const shirt = pick(SHIRT_COLORS), skin = pick(SKIN_COLORS); // 난수를 비우기 전과 같은 순서로 써서 나머지 관중 배치는 그대로
+        if (ends.some((e) => Math.hypot(base[0] - e[0], base[2] - e[2]) < END_CLEAR)) continue; // 줄 양 끝(손잡이·옆 관중석과 만나는 자리)은 비움
         if (FAN_SEAT && Math.abs(seatY - FAN_SEAT[1]) < 1 && Math.hypot(base[0] - FAN_SEAT[0], base[2] - FAN_SEAT[2]) < FAN_SEAT_CLEAR) continue;
         addPerson(builders[group], base, shirt, skin);
       }

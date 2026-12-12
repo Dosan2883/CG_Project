@@ -206,8 +206,11 @@
   const { path: MAIN_PATH, edge: MAIN_EDGE } = mainStandPath();
   // 외야 스탠드 경로: 3루 쪽 메인 스탠드 끝 앞벽 점 + 펜스 뒤 호(−47.5° → +47.5°) + 1루 쪽 메인 스탠드 끝 앞벽 점
   //   → 폴 뒤를 지나 양쪽 메인 스탠드 끝과 이어짐 (겹치는 부분은 메인 스탠드 안에 묻혀 안 보임)
+  //   끝 단면을 메인 스탠드 끝 단면과 같은 평면에 맞추려고, 끝 점 다음에 파울 라인 방향으로 1m 간 점을 하나 더 넣음
+  //   (경로 끝의 바깥 방향은 이웃 점과의 방향으로 정해지므로) → 외야석 뒷벽이 메인 스탠드 안으로 파고들지 않음
   const mainEnd = (s) => lineStandPoint(s, LINE_LENGTH);
-  const OUTFIELD_PATH = [mainEnd(-1), ...arcPoints(-OUTFIELD_ANGLE, OUTFIELD_ANGLE), mainEnd(1)];
+  const mainEndStep = (s) => lineStandPoint(s, LINE_LENGTH + 1);
+  const OUTFIELD_PATH = [mainEnd(-1), mainEndStep(-1), ...arcPoints(-OUTFIELD_ANGLE, OUTFIELD_ANGLE), mainEndStep(1), mainEnd(1)];
 
   // 파울 지역 흙바닥: 파울 라인(MAIN_EDGE)부터 관중석 앞벽(MAIN_PATH)까지 이웃한 점끼리 사각형으로 깔아
   //   그라운드와 관중석 사이를 흙으로 이음 (외야 잔디(0.03)보다 낮은 0.02 높이)
@@ -470,6 +473,66 @@
     m.extrudeAlong(MAIN_PATH, (i) => roofProfile(FACADE_DIST[i] + 0.2));
   }
 
+  // 메인 스탠드 양 끝 좌석 옆 손잡이: 좌석 기울기를 따라 올라가는 금속 봉 + 2줄마다 세운 기둥
+  //   끝 단면에서 RAIL_INSET m 안쪽, 좌석 앞 모서리를 잇는 기울기 선보다 RAIL_H m 위
+  const RAIL_H = 0.9, RAIL_INSET = 0.15, RAIL_BAR = 0.08, RAIL_POST = 0.06;
+  const RAIL_LOWER_FROM = OUTFIELD_STAND.back + 0.3; // 아래층 손잡이 시작 오프셋 (외야 계단석 뒷벽 바로 바깥)
+  // a → b를 잇는 굵기 size의 막대 (로컬 +z를 a → b 방향으로 돌린 상자)
+  function bar(m, a, b, size, color) {
+    const d = subVec3(b, a), len = Math.hypot(...d);
+    const transform = boxTransform(a, Math.atan2(d[0], d[2]), -Math.asin(d[1] / len));
+    m.box([0, -size / 2, len / 2], [size, size, len], color, { transform });
+  }
+  function buildStandRails(m) {
+    const last = MAIN_PATH.length - 1;
+    for (const [i, j] of [[0, 1], [last, last - 1]]) {
+      const back = normalize(subVec3(MAIN_PATH[j], MAIN_PATH[i]));                // 끝 면에서 스탠드 안쪽
+      const at = (o, y) => { const p = standPoint(i, o, y); return [p[0] + back[0] * RAIL_INSET, y, p[2] + back[2] * RAIL_INSET]; };
+      // 봉 꺾은선: 아래층(외야 계단석 뒤쪽보다 바깥부터) → 콘코스(수평) → 층 사이 띠 앞에서 올라감 → 위층 (한 줄로 이어짐)
+      //   아래층 앞쪽은 바로 옆 외야 계단석과 높이가 같아 손잡이가 외야석을 가로지르므로 RAIL_LOWER_FROM부터만
+      const railY = (deck) => (o) => deck.firstY + (o - deck.start) / deck.depth * deck.rise + RAIL_H;
+      const lowerEnd = LOWER_DECK.start + LOWER_DECK.rows * LOWER_DECK.depth;
+      const concourseY = LOWER_DECK.firstY + LOWER_DECK.rows * LOWER_DECK.rise + RAIL_H;
+      const upperEnd = UPPER_DECK.start + UPPER_DECK.rows * UPPER_DECK.depth - 0.3;
+      const line = [
+        [RAIL_LOWER_FROM, railY(LOWER_DECK)(RAIL_LOWER_FROM)],
+        [lowerEnd, railY(LOWER_DECK)(lowerEnd)],
+        [UPPER_DECK.start - 0.3, concourseY],
+        [UPPER_DECK.start - 0.1, UPPER_DECK.firstY + RAIL_H],
+        [UPPER_DECK.start + 0.3, railY(UPPER_DECK)(UPPER_DECK.start + 0.3)],
+        [upperEnd, railY(UPPER_DECK)(upperEnd)],
+      ];
+      for (let k = 0; k < line.length - 1; k++) bar(m, at(...line[k]), at(...line[k + 1]), RAIL_BAR, COLORS.towerPole); // 손잡이 봉
+      for (const deck of [LOWER_DECK, UPPER_DECK]) {
+        for (let r = 0; r < deck.rows; r += 2) {                                         // 기둥: 좌석 단 위 → 봉
+          const o = deck.start + (r + 0.5) * deck.depth;
+          if (o < RAIL_LOWER_FROM) continue;
+          const p = at(o, deck.firstY + r * deck.rise);
+          m.box(p, [RAIL_POST, railY(deck)(o) - p[1], RAIL_POST], COLORS.towerPole);
+        }
+      }
+      for (const o of [RAIL_LOWER_FROM, UPPER_DECK.start - 0.3]) {                      // 시작 기둥 + 콘코스 기둥
+        const y = o < lowerEnd ? LOWER_DECK.firstY + Math.floor((o - LOWER_DECK.start) / LOWER_DECK.depth) * LOWER_DECK.rise
+          : concourseY - RAIL_H;
+        const p = at(o, y);
+        m.box(p, [RAIL_POST, (o < lowerEnd ? railY(LOWER_DECK)(o) : concourseY) - y, RAIL_POST], COLORS.towerPole);
+      }
+    }
+  }
+
+  // 지붕 아래 빈틈 막기: 관중석 뒷벽 꼭대기 ~ 지붕 아랫면까지 경로 전체를 따라 벽을 올림 (뒤쪽 빈 공간이 보이지 않게)
+  const roofUnderAt = (i, o) => {                                                       // 지붕 아랫면 높이 (경로 점 i, 오프셋 o)
+    const F = FACADE_DIST[i] + 0.2, k = (F - o) / (F - ROOF_FRONT);
+    return FACADE_HEIGHT - 0.3 + (ROOF_FRONT_TOP - ROOF_EDGE - (FACADE_HEIGHT - 0.3)) * k;
+  };
+  function buildRoofGapWalls(m) {
+    const inner = MAIN_STAND.back - 0.2;                                               // 뒷벽 안쪽 면
+    m.extrudeAlong(MAIN_PATH, (i) => [
+      [inner, MAIN_STAND.top, COLORS.concrete],
+      [inner, roofUnderAt(i, inner) + 0.05, COLORS.concrete, 'in'],
+    ], false);
+  }
+
   function boxTransform(position, yaw, pitch = 0) {
     const turned = multiply(translation(...position), rotationY(yaw));
     return pitch ? multiply(turned, rotationX(pitch)) : turned;
@@ -565,6 +628,8 @@
     m.extrudeAlong(MAIN_PATH, MAIN_STAND.prof);                                  // 메인 스탠드 (2층)
     m.extrudeAlong(OUTFIELD_PATH, OUTFIELD_STAND.prof);                          // 외야 계단석
     buildRoof(m);
+    buildStandRails(m);
+    buildRoofGapWalls(m);
     buildRoofLights(m);
     buildRoofRigs(m);
     buildMound(m);

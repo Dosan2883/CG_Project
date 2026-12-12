@@ -347,15 +347,29 @@
     // 가장 가까운 큰 도로 위의 점 (연결로 끝점)
     const nearestBig = (p) => big.reduce((best, q) => (Math.hypot(q[0] - p[0], q[2] - p[2]) < Math.hypot(best[0] - p[0], best[2] - p[2]) ? q : best));
     // 3) 경기장 둘레 도로: 광장 바깥 원을 3루 쪽 앞(RING_FROM)부터 정문 앞을 지나 1루 쪽(RING_TO)까지,
-    //    양 끝은 옆으로 곧게 뻗어 큰 도로에 붙음 + 정문 앞 구간 바깥쪽 가로수
+    //    양 끝은 부드러운 곡선으로 큰 도로에 붙음 + 정문 앞 구간 바깥쪽 가로수
     const { center: [cx, cz], radius } = window.STADIUM_PARTS.STADIUM_OUTLINE;
     const ringR = radius + RING_GAP;
     const onRing = (phi, r = ringR) => [cx + Math.cos(phi * DEG) * r, 0, cz + Math.sin(phi * DEG) * r];
     const ring = [];
     for (let phi = RING_FROM; phi >= RING_TO; phi -= 3) ring.push(onRing(phi));
-    const [ringStart, ringEnd] = [ring[0], ring[ring.length - 1]];
-    ribbon(m, [[-BIG.x, 0, ringStart[2]], ...ring, [BIG.x, 0, ringEnd[2]]], ROAD_W, 0.05, ROAD);
-    ribbon(m, ring, 0.3, 0.07, LINE);
+    // 양 끝 연결로: 둘레 도로 방향 그대로 나가 큰 도로에 직각으로 붙는 3차 베지어 곡선 (꺾이지 않고 부드럽게)
+    //   p0 = 둘레 도로 끝, p1 = 그 방향(tangent)으로 나간 점, p2·p3 = 큰 도로 바로 앞·위 (x 방향으로 들어감)
+    const joinRoad = (end, prev, sx) => {
+      const t = normalize(subVec3(end, prev)), dx = Math.abs(sx * BIG.x - end[0]), L = dx / 2;
+      const p3 = [sx * BIG.x, 0, end[2] + t[2] / Math.abs(t[0]) * L];
+      const p1 = end.map((v, k) => v + t[k] * L), p2 = [p3[0] - sx * L, 0, p3[2]];
+      return Array.from({ length: 25 }, (_, j) => {
+        const u = j / 24, s = 1 - u;
+        return end.map((_, k) => s * s * s * end[k] + 3 * s * s * u * p1[k] + 3 * s * u * u * p2[k] + u * u * u * p3[k]);
+      });
+    };
+    const joinStart = joinRoad(ring[0], ring[1], -1).reverse();                       // 큰 도로(3루 쪽) → 둘레 도로
+    const joinEnd = joinRoad(ring[ring.length - 1], ring[ring.length - 2], 1);        // 둘레 도로 → 큰 도로(1루 쪽)
+    const ringRoad = [...joinStart, ...ring.slice(1, -1), ...joinEnd];
+    ribbon(m, ringRoad, ROAD_W, 0.05, ROAD);
+    ribbon(m, ringRoad.filter((p) => Math.abs(p[0]) <= BIG.x - BIG.w / 2), 0.3, 0.07, LINE); // 노란 선 (큰 도로 위는 뺌)
+    const joinZ = joinEnd[joinEnd.length - 1][2];                                       // 큰 도로와 만나는 z (좌우 대칭)
     for (let phi = RING_FROM - 5; phi >= RING_TO + 5; phi -= 5) {
       if (Math.abs(phi - 90) < 8) continue;                // 정문 진입로 자리는 비움
       const p = onRing(phi, ringR + ROAD_W / 2 + 4);
@@ -374,7 +388,7 @@
     const siteRoad = [];
     for (let a = th0; a <= th1 + 1e-9; a += 2) siteRoad.push(polar(a, roadR));
     streetLightsAlong(m, siteRoad, ROAD_W / 2 + 1);
-    streetLightsAlong(m, big, BIG.w / 2 + 1.5, (p) => Math.abs(p[2] - ringStart[2]) < 12);
+    streetLightsAlong(m, big, BIG.w / 2 + 1.5, (p) => Math.abs(p[2] - joinZ) < 12);
     streetLightsAlong(m, ring, -(ROAD_W / 2 + 1), (p) => Math.abs(p[0] - cx) < 10);
     const gateZ = (cz + ringR + ROAD_W / 2 + LOT.z0) / 2;  // 둘레 도로와 주차장 사이
     for (const sx of [-1, 1]) streetLight(m, [cx + sx * 6.5, 0, gateZ], [cx, 0, gateZ]);
